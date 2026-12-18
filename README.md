@@ -20,12 +20,21 @@ Variabel lingkungan opsional: `PORT` (default 8787), `HOST` (default 127.0.0.1).
 
 ## Yang ada di dalamnya
 
-- **Simbol**: BTC/USDT (Binance spot public mirror), EUR/USD, GBP/USD, USD/JPY, AUD/USD, USD/CHF
-  (Yahoo Finance chart API). Timeframe 15m, 1H, 4H, 1D.
+- **Pairs (watchlist)**: 15 instrumen dalam tiga grup, lengkap dengan harga dan perubahan 24 jam
+  (`/api/quotes`, cache 60 detik):
+  - Crypto (Binance spot public mirror): BTC/USDT, ETH/USDT, SOL/USDT, BNB/USDT
+  - Forex majors (Yahoo Finance): EUR/USD, GBP/USD, USD/JPY, USD/CHF, USD/CAD, AUD/USD, NZD/USD
+  - Forex crosses (Yahoo Finance): EUR/GBP, EUR/JPY, GBP/JPY, AUD/JPY
+  XAU/USD tidak disertakan. Timeframe: 15m, 1H, 4H, 1D. Di layar lebar watchlist jadi kolom kiri;
+  di layar sempit jadi strip horizontal yang bisa di-scroll.
+- **Tema**: gelap dan terang, tombol toggle di kanan atas. Kali pertama mengikuti preferensi OS;
+  setelah pengguna memilih, pilihan disimpan di localStorage dan mengalahkan preferensi OS.
+- **Font**: Satoshi (400/500/700/900) di-bundle lokal di `web/fonts/` sebagai woff2 — tanpa CDN.
+  Semua teks UI memakai Satoshi; angka dan kode pair tetap monospace.
 - **Chart**: candlestick canvas tanpa library, volume, EMA20/50, Bollinger 20, VWAP rolling 24 bar,
-  crosshair + tooltip OHLC.
-- **Order flow (BTC saja)**: imbalance bid/ask dari order book top 100 level, taker buy/sell delta
-  dari 1.000 aggregated trade terakhir, hitungan trade besar >= $50k.
+  crosshair + tooltip OHLC. Warna chart dibaca dari token CSS yang sama dengan tema.
+- **Order flow (semua pair crypto)**: imbalance bid/ask dari order book top 100 level, taker buy/sell
+  delta dari 1.000 aggregated trade terakhir, hitungan trade besar >= $50k. Forex tidak punya order book publik.
 - **Indikator**: RSI14 (Wilder), MACD(12,26,9), Bollinger %B & width, ATR14, ATR%, VWAP, EMA20/50/200,
   swing high/low 20 bar.
 - **Sinyal deterministik**: skor -100..+100 dari empat faktor berbobot
@@ -86,22 +95,25 @@ Contoh pemakaian: minta klien memanggil `analyze` untuk `EUR/USD` timeframe `4h`
 python -m unittest discover -s tests -v
 ```
 
-21+ tes offline: indikator, order flow, aturan sinyal (tren naik/turun/flat, pengaruh volatilitas),
-parser RSS, routing pertanyaan, resample candle Yahoo.
+24 tes offline: indikator, order flow, aturan sinyal (tren naik/turun/flat, pengaruh volatilitas),
+parser RSS, routing pertanyaan, resample candle Yahoo, konsistensi registry simbol.
 
 ## Struktur
 
 ```
 server.py                  HTTP server + JSON API
 terminal/
-  config.py                registry simbol & timeframe
+  config.py                registry simbol (termasuk grup) & timeframe
   providers/               binance.py, yahoo.py, frankfurter.py, news.py
   indicators.py            SMA/EMA/RSI/MACD/Bollinger/ATR/VWAP/swing
   orderflow.py             book imbalance + taker delta
   signals.py               mesin skor deterministik
   analyst.py               tanya-jawab (rules + LLM opsional)
-  service.py               orkestrasi snapshot + cache TTL
+  service.py               orkestrasi snapshot, quotes, cache TTL
   mcp_server.py            MCP stdio server
 web/                       index.html, style.css, app.js (vanilla, tanpa CDN)
+  fonts/                   Satoshi-400/500/700/900.woff2 (Fontshare, ITF Free Font License)
 tests/test_core.py
+GLOSSARY.md                istilah proyek
+docs/adr/                  keputusan yang sulit dibalik
 ```

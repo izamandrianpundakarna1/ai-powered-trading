@@ -17,7 +17,7 @@ if ROOT not in sys.path:
     sys.path.insert(0, ROOT)
 
 from terminal import analyst, service  # noqa: E402
-from terminal.config import SYMBOLS, TIMEFRAMES  # noqa: E402
+from terminal.config import SYMBOLS, TIMEFRAMES, GROUP_ORDER  # noqa: E402
 from terminal.providers import ProviderError  # noqa: E402
 
 WEB_DIR = os.path.join(ROOT, "web")
@@ -30,6 +30,9 @@ CONTENT_TYPES = {
     ".svg": "image/svg+xml",
     ".json": "application/json; charset=utf-8",
     ".ico": "image/x-icon",
+    ".woff2": "font/woff2",
+    ".woff": "font/woff",
+    ".ttf": "font/ttf",
 }
 
 
@@ -82,10 +85,14 @@ class Handler(BaseHTTPRequestHandler):
         try:
             if path == "/api/health":
                 return self._json({"ok": True, "time": service.iso(time.time())})
+            if path == "/api/quotes":
+                return self._json(service.get_quotes())
             if path == "/api/config":
                 return self._json({
-                    "symbols": [{"key": s.key, "slug": s.slug, "kind": s.kind, "decimals": s.decimals}
+                    "symbols": [{"key": s.key, "slug": s.slug, "kind": s.kind, "decimals": s.decimals,
+                                 "group": s.group}
                                 for s in SYMBOLS.values()],
+                    "groups": list(GROUP_ORDER),
                     "timeframes": [{"key": k, "label": TIMEFRAMES[k]["label"]} for k in TIMEFRAMES],
                     "defaults": {"symbol": DEFAULT_SYMBOL, "timeframe": DEFAULT_TF},
                     "llm": bool(analyst.llm_config()),

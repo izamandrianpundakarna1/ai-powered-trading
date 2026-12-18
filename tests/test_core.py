@@ -232,5 +232,33 @@ class TestAnalyst(unittest.TestCase):
         self.assertIn("forex", out[0])
 
 
+class TestRegistry(unittest.TestCase):
+    def test_symbol_registry_is_consistent(self):
+        from terminal.config import SYMBOLS, GROUP_ORDER
+        slugs = [s.slug for s in SYMBOLS.values()]
+        self.assertEqual(len(slugs), len(set(slugs)))
+        self.assertGreaterEqual(len(SYMBOLS), 15)
+        self.assertNotIn("XAU/USD", SYMBOLS)
+        for key, sym in SYMBOLS.items():
+            self.assertEqual(sym.key, key)
+            self.assertIn(sym.group, GROUP_ORDER)
+            if sym.kind == "crypto":
+                self.assertEqual(sym.binance_symbol, key.replace("/", ""))
+            else:
+                self.assertTrue(sym.yahoo_symbol.endswith("=X"))
+                self.assertIn(sym.decimals, (3, 5))
+
+    def test_fx_quote_source_covers_every_fx_pair(self):
+        # the ECB fallback must be able to answer for every tracked fx pair
+        import re
+        from terminal.config import SYMBOLS
+        src = open(os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))),
+                                "terminal", "providers", "frankfurter.py"), encoding="utf-8").read()
+        for key, sym in SYMBOLS.items():
+            if sym.kind == "fx":
+                self.assertIn('"%s"' % key, src, "frankfurter tidak punya %s" % key)
+        self.assertTrue(re.search(r"symbols", src))
+
+
 if __name__ == "__main__":
     unittest.main()

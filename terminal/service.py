@@ -3,6 +3,7 @@
 import datetime as dt
 import statistics
 import time
+from concurrent.futures import ThreadPoolExecutor
 
 from . import cache, indicators, orderflow, signals
 from .config import CANDLE_WINDOW, SYMBOLS, TIMEFRAMES, DISCLAIMER
@@ -13,6 +14,7 @@ SNAPSHOT_TTL = 20
 FLOW_TTL = 15
 NEWS_TTL = 300
 TICKER_TTL = 60
+QUOTE_TTL = 60
 
 
 def iso(ts):
@@ -295,3 +297,42 @@ def get_snapshot(symbol_key, tf_key):
     if snap.get("error"):
         raise ProviderError(snap["error"])
     return snap
+
+
+# --------------------------------------------------------------------- quotes
+
+def _quote_one(sym):
+    """Last price and 24h change for the watchlist. Cheap on purpose."""
+    if sym.kind == "crypto":
+        t = binance.ticker24(sym.binance_symbol)
+        return {"key": sym.key, "price": t["last"], "change_24h_pct": t["change_pct"],
+                "source": "binance spot"}
+    rows, _ = yahoo.candles(sym.yahoo_symbol, "1h", "5d", None, 200)
+    last = rows[-1]
+    price = last["c"]
+    target = last["t"] - 86400
+    ref = None
+    for c in reversed(rows[:-1]):
+        if c["t"] <= target:
+            ref = c["c"]
+            break
+    change = (price - ref) / ref * 100.0 if ref else None
+    return {"key": sym.key, "price": price, "change_24h_pct": change, "source": "yahoo finance"}
+
+
+def _cached_quote(sym):
+    def produce():
+        try:
+            return _quote_one(sym)
+        except ProviderError as exc:
+            return {"key": sym.key, "price": None, "change_24h_pct": None, "error": str(exc)}
+
+    return cache.get_or_set("quote:%s" % sym.key, QUOTE_TTL, produce)
+
+
+def get_quotes():
+    """Quote every pair in the watchlist; one slow provider must not block the rest."""
+    syms = list(SYMBOLS.values())
+    with ThreadPoolExecutor(max_workers=8) as pool:
+        quotes = list(pool.map(_cached_quote, syms))
+    return {"quotes": quotes, "generated_at": iso(time.time())}

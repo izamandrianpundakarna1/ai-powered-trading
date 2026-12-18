@@ -5,11 +5,15 @@
   "use strict";
 
   var REFRESH_MS = 30000;
+  var QUOTES_MS = 60000;
+  var THEME_KEY = "att-theme";
   var state = {
     cfg: null,
     symbol: "BTC/USDT",
     tf: "1h",
     snap: null,
+    quotes: {},
+    quotesAt: 0,
     reqId: 0,
     hover: null,
     geo: null,
@@ -51,7 +55,14 @@
   function fmtPct(v, d) {
     if (v === null || v === undefined || isNaN(v)) return "n/a";
     var dd = d === undefined ? 2 : d;
+    if (Math.abs(v) < Math.pow(10, -dd) / 2) return (0).toFixed(dd) + "%";
     return (v > 0 ? "+" : "") + Number(v).toFixed(dd) + "%";
+  }
+
+  function chgDirection(v) {
+    if (v === null || v === undefined || isNaN(v)) return "flat";
+    if (Math.abs(v) < 0.005) return "flat";
+    return v > 0 ? "up" : "down";
   }
 
   function fmtSigned(v, digits) {
@@ -99,18 +110,42 @@
     return new Date().toLocaleTimeString("id-ID", { hour12: false });
   }
 
-  // ------------------------------------------------------------------ chrome
-  function renderTabs() {
-    var tabs = $("symbolTabs");
-    clear(tabs);
-    state.cfg.symbols.forEach(function (s) {
-      tabs.appendChild(el("button", {
-        type: "button",
-        "aria-pressed": s.key === state.symbol ? "true" : "false",
-        text: s.key,
-        onclick: function () { setSymbol(s.key); }
-      }));
+  // -------------------------------------------------------------------- theme
+  function applyTheme(theme) {
+    document.documentElement.dataset.theme = theme;
+    var btn = $("themeToggle");
+    if (!btn) return;
+    var next = theme === "dark" ? "terang" : "gelap";
+    btn.setAttribute("aria-label", "Ganti ke tema " + next);
+    btn.setAttribute("title", "Ganti ke tema " + next);
+    if (state.snap) drawChart();
+  }
+
+  function initTheme() {
+    var current = document.documentElement.dataset.theme === "light" ? "light" : "dark";
+    applyTheme(current);
+
+    var mq = window.matchMedia ? window.matchMedia("(prefers-color-scheme: light)") : null;
+    if (mq) {
+      var onSystemChange = function (ev) {
+        var stored = null;
+        try { stored = localStorage.getItem(THEME_KEY); } catch (e) { /* ignore */ }
+        if (stored !== "light" && stored !== "dark") applyTheme(ev.matches ? "light" : "dark");
+      };
+      if (mq.addEventListener) mq.addEventListener("change", onSystemChange);
+      else if (mq.addListener) mq.addListener(onSystemChange);
+    }
+
+    $("themeToggle").addEventListener("click", function () {
+      var now = document.documentElement.dataset.theme === "light" ? "light" : "dark";
+      var next = now === "light" ? "dark" : "light";
+      try { localStorage.setItem(THEME_KEY, next); } catch (e) { /* ignore */ }
+      applyTheme(next);
     });
+  }
+
+  // ------------------------------------------------------------------- chrome
+  function renderTimeframes() {
     var tfs = $("tfTabs");
     clear(tfs);
     state.cfg.timeframes.forEach(function (t) {
@@ -124,12 +159,67 @@
     });
   }
 
+  function renderWatchlist() {
+    var host = $("watchlist");
+    if (!host || !state.cfg) return;
+    clear(host);
+    state.cfg.groups.forEach(function (group) {
+      var syms = state.cfg.symbols.filter(function (s) { return s.group === group; });
+      if (!syms.length) return;
+      var items = el("div", { class: "wl-items" });
+      syms.forEach(function (s) {
+        var q = state.quotes[s.key] || null;
+        var priceTxt = "—";
+        var chgTxt = "";
+        var chgCls = "wl-chg flat";
+        if (q && q.price !== null && q.price !== undefined) {
+          priceTxt = fmtNum(q.price, s.decimals);
+          if (q.change_24h_pct !== null && q.change_24h_pct !== undefined) {
+            chgTxt = fmtPct(q.change_24h_pct);
+            chgCls = "wl-chg " + chgDirection(q.change_24h_pct);
+          }
+        }
+        items.appendChild(el("button", {
+          type: "button",
+          class: "wl-item",
+          "aria-pressed": s.key === state.symbol ? "true" : "false",
+          title: q && q.error ? ("Quote gagal: " + q.error) : ("Lihat " + s.key),
+          onclick: (function (key) { return function () { setSymbol(key); }; })(s.key)
+        }, [
+          el("span", { class: "wl-name", text: s.key }),
+          el("span", { class: "wl-meta" }, [
+            el("span", { class: "wl-price", text: priceTxt }),
+            chgTxt ? el("span", { class: chgCls, text: chgTxt }) : null
+          ])
+        ]));
+      });
+      host.appendChild(el("div", { class: "wl-group" }, [
+        el("div", { class: "wl-group-label", text: group }),
+        items
+      ]));
+    });
+  }
+
+  function loadQuotes() {
+    fetch("/api/quotes", { cache: "no-store" })
+      .then(function (res) { return res.json(); })
+      .then(function (data) {
+        if (!data || !data.quotes) return;
+        var map = {};
+        data.quotes.forEach(function (q) { map[q.key] = q; });
+        state.quotes = map;
+        state.quotesAt = Date.now();
+        renderWatchlist();
+      })
+      .catch(function () { /* keep the last good quotes; snapshot errors surface in the status line */ });
+  }
+
   function setSymbol(sym) {
     if (sym === state.symbol) return;
     state.symbol = sym;
     state.snap = null;
     state.hover = null;
-    renderTabs();
+    renderWatchlist();
     clearAnswer();
     load(false);
   }
@@ -139,7 +229,7 @@
     state.tf = tf;
     state.snap = null;
     state.hover = null;
-    renderTabs();
+    renderTimeframes();
     clearAnswer();
     load(false);
   }
@@ -158,7 +248,7 @@
     box.appendChild(el("span", { text: message }));
     if (retry) {
       box.appendChild(el("button", {
-        type: "button", class: "chip-btn", text: "Coba lagi",
+        type: "button", text: "Coba lagi",
         onclick: function () { load(false); }
       }));
     }
@@ -189,7 +279,13 @@
         state.snap = out.data;
         state.lastLoadedAt = Date.now();
         state.hover = null;
+        if (out.data.price !== null && out.data.price !== undefined) {
+          state.quotes[out.data.symbol] = {
+            key: out.data.symbol, price: out.data.price, change_24h_pct: out.data.change_24h_pct
+          };
+        }
         renderSnapshot();
+        renderWatchlist();
         setStatus("ok", "Diperbarui " + clockNow() + " · " + out.data.source + " · auto 30d");
         if (out.data.notice) showNotice(out.data.notice, false);
         else hideNotice();
@@ -215,7 +311,7 @@
       chg.textContent = ""; chg.className = "chg flat";
     } else {
       chg.textContent = fmtPct(snap.change_24h_pct) + " / 24j";
-      chg.className = "chg " + (snap.change_24h_pct > 0 ? "up" : snap.change_24h_pct < 0 ? "down" : "flat");
+      chg.className = "chg " + chgDirection(snap.change_24h_pct);
     }
     $("priceMeta").textContent = snap.timeframe
       ? snap.timeframe.toUpperCase() + " · candle " + fmtTime(snap.last_candle_at)
@@ -326,8 +422,7 @@
       tbody.appendChild(el("dt", { text: r[0] }));
       tbody.appendChild(el("dd", { text: r[1] }));
     });
-    var mode = $("indMeta");
-    if (ind.vwap_mode) mode.textContent = "VWAP " + ind.vwap_mode.split(" (")[0];
+    if (ind.vwap_mode) $("indMeta").textContent = "VWAP " + ind.vwap_mode.split(" (")[0];
   }
 
   function renderFlow(snap) {
@@ -425,9 +520,31 @@
   }
 
   // ------------------------------------------------------------------- chart
-  function drawEmpty(ctx, W, H, message) {
-    ctx.fillStyle = "#8b95a2";
-    ctx.font = "13px sans-serif";
+  var MONO_FONT = "ui-monospace, Consolas, monospace";
+
+  function palette() {
+    var cs = getComputedStyle(document.documentElement);
+    function v(name) { return cs.getPropertyValue(name).trim(); }
+    return {
+      grid: v("--chart-grid"),
+      axis: v("--chart-axis"),
+      time: v("--chart-time"),
+      ema20: v("--accent"),
+      ema50: v("--chart-ema50"),
+      vwap: v("--chart-vwap"),
+      bbFill: v("--chart-bb-fill"),
+      bbLine: v("--chart-bb-line"),
+      crosshair: v("--chart-crosshair"),
+      long: v("--long"),
+      short: v("--short"),
+      accentInk: v("--accent-ink"),
+      muted: v("--muted")
+    };
+  }
+
+  function drawEmpty(ctx, W, H, message, pal) {
+    ctx.fillStyle = pal.muted || "#8b95a2";
+    ctx.font = "13px Satoshi, sans-serif";
     ctx.textAlign = "center";
     ctx.textBaseline = "middle";
     ctx.fillText(message, W / 2, H / 2);
@@ -453,10 +570,11 @@
     ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
     ctx.clearRect(0, 0, W, H);
     state.geo = null;
+    var pal = palette();
 
     var snap = state.snap;
     if (!snap || !snap.candles || !snap.candles.length) {
-      drawEmpty(ctx, W, H, snap ? "Candle intraday tidak tersedia untuk simbol ini." : "Memuat data…");
+      drawEmpty(ctx, W, H, snap ? "Candle intraday tidak tersedia untuk simbol ini." : "Memuat data…", pal);
       return;
     }
 
@@ -495,24 +613,29 @@
     var volTop = padT + priceH + 8;
 
     // horizontal grid + price axis
-    ctx.font = "11px ui-monospace, Consolas, monospace";
+    var lastPriceY = padT + (max - snap.price) / (max - min) * priceH;
+    ctx.font = "11px " + MONO_FONT;
     ctx.textAlign = "left";
     ctx.textBaseline = "middle";
     for (var g = 0; g <= 4; g++) {
       var price = max - (max - min) * g / 4;
       var yy = Math.round(yAt(price)) + 0.5;
-      ctx.strokeStyle = "#1a1f26";
+      ctx.strokeStyle = pal.grid;
       ctx.lineWidth = 1;
       ctx.beginPath(); ctx.moveTo(padL, yy); ctx.lineTo(padL + plotW, yy); ctx.stroke();
-      ctx.fillStyle = "#8b95a2";
-      ctx.fillText(fmtNum(price, Math.min(snap.decimals, 4)), padL + plotW + 6, yy);
+      // leave room for the last-price pill so it never sits on top of an axis label
+      if (Math.abs(yy - lastPriceY) >= 11) {
+        ctx.fillStyle = pal.axis;
+        ctx.fillText(fmtNum(price, Math.min(snap.decimals, 4)), padL + plotW + 6, yy);
+      }
     }
 
     // time axis
     ctx.textAlign = "center";
     ctx.textBaseline = "top";
-    ctx.fillStyle = "#616b78";
-    var every = Math.ceil(visible / 6);
+    ctx.fillStyle = pal.time;
+    var labelCount = Math.max(2, Math.min(6, Math.floor(plotW / 95)));
+    var every = Math.ceil(visible / labelCount);
     for (var i = Math.floor(every / 2); i < visible; i += every) {
       var lx = xAt(i);
       if (lx < 42 || lx > padL + plotW - 42) continue;
@@ -521,11 +644,13 @@
 
     // volume
     if (maxVol > 0) {
+      ctx.globalAlpha = 0.28;
       candles.forEach(function (c, i) {
         var h = Math.max(1, (c.v / maxVol) * volH);
-        ctx.fillStyle = c.c >= c.o ? "rgba(62,168,115,0.28)" : "rgba(217,97,79,0.28)";
+        ctx.fillStyle = c.c >= c.o ? pal.long : pal.short;
         ctx.fillRect(xAt(i) - Math.max(1, slot * 0.3), volTop + (volH - h), Math.max(1, slot * 0.6), h);
       });
+      ctx.globalAlpha = 1;
     }
 
     // bollinger band
@@ -542,9 +667,9 @@
         ctx.lineTo(xAt(b2), yAt(bbL[b2]));
       }
       ctx.closePath();
-      ctx.fillStyle = "rgba(139,149,162,0.07)";
+      ctx.fillStyle = pal.bbFill;
       ctx.fill();
-      ctx.strokeStyle = "rgba(139,149,162,0.28)";
+      ctx.strokeStyle = pal.bbLine;
       ctx.lineWidth = 1;
       ctx.beginPath();
       started = false;
@@ -568,7 +693,7 @@
     var bodyW = Math.max(1, Math.min(9, slot * 0.62));
     candles.forEach(function (c, i) {
       var up = c.c >= c.o;
-      var color = up ? "#3ea873" : "#d9614f";
+      var color = up ? pal.long : pal.short;
       var x = Math.round(xAt(i)) + 0.5;
       ctx.strokeStyle = color;
       ctx.lineWidth = 1;
@@ -601,29 +726,29 @@
       ctx.restore();
     }
     if ($("ovEma").checked) {
-      drawLine(ema20, "#d9a038", 1.3, null);
-      drawLine(ema50, "#7b93c4", 1.3, null);
+      drawLine(ema20, pal.ema20, 1.3, null);
+      drawLine(ema50, pal.ema50, 1.3, null);
     }
-    if ($("ovVwap").checked) drawLine(vwap, "#b9c2cd", 1, [4, 4]);
+    if ($("ovVwap").checked) drawLine(vwap, pal.vwap, 1, [4, 4]);
 
     // last price line
     var lastY = Math.round(yAt(snap.price)) + 0.5;
     ctx.save();
-    ctx.strokeStyle = "#d9a038";
+    ctx.strokeStyle = pal.ema20;
     ctx.setLineDash([3, 3]);
     ctx.beginPath(); ctx.moveTo(padL, lastY); ctx.lineTo(padL + plotW, lastY); ctx.stroke();
     ctx.restore();
-    ctx.fillStyle = "#d9a038";
+    ctx.fillStyle = pal.ema20;
     var label = fmtNum(snap.price, Math.min(snap.decimals, 4));
-    ctx.font = "600 11px ui-monospace, Consolas, monospace";
+    ctx.font = "700 11px " + MONO_FONT;
     var lw = ctx.measureText(label).width + 10;
     ctx.fillRect(padL + plotW + 2, lastY - 9, Math.min(padR - 4, lw), 18);
-    ctx.fillStyle = "#1a1408";
+    ctx.fillStyle = pal.accentInk;
     ctx.textAlign = "left";
     ctx.textBaseline = "middle";
     ctx.fillText(label, padL + plotW + 7, lastY + 0.5);
 
-    state.geo = { padL: padL, padT: padT, plotW: plotW, priceH: priceH, slot: slot, visible: visible, start: start, candles: candles, yAt: yAt, xAt: xAt, min: min, max: max };
+    state.geo = { padL: padL, padT: padT, plotW: plotW, priceH: priceH, slot: slot, visible: visible, start: start, candles: candles, yAt: yAt, xAt: xAt, min: min, max: max, pal: pal };
 
     if (state.hover !== null) drawCrosshair();
   }
@@ -638,7 +763,7 @@
     var x = Math.round(geo.xAt(idx)) + 0.5;
 
     ctx.save();
-    ctx.strokeStyle = "rgba(228,231,234,0.35)";
+    ctx.strokeStyle = geo.pal.crosshair;
     ctx.setLineDash([2, 3]);
     ctx.lineWidth = 1;
     ctx.beginPath(); ctx.moveTo(x, geo.padT); ctx.lineTo(x, geo.padT + geo.priceH); ctx.stroke();
@@ -732,6 +857,7 @@
 
   // ------------------------------------------------------------------- boots
   function wire() {
+    initTheme();
     $("askForm").addEventListener("submit", function (ev) {
       ev.preventDefault();
       ask($("askInput").value);
@@ -752,8 +878,14 @@
       if (!document.hidden) load(true);
     }, REFRESH_MS);
 
+    setInterval(function () {
+      if (!document.hidden) loadQuotes();
+    }, QUOTES_MS);
+
     document.addEventListener("visibilitychange", function () {
-      if (!document.hidden && Date.now() - state.lastLoadedAt > REFRESH_MS) load(true);
+      if (document.hidden) return;
+      if (Date.now() - state.lastLoadedAt > REFRESH_MS) load(true);
+      if (Date.now() - state.quotesAt > QUOTES_MS) loadQuotes();
     });
 
     renderChips();
@@ -767,7 +899,9 @@
         state.cfg = cfg;
         state.symbol = cfg.defaults.symbol;
         state.tf = cfg.defaults.timeframe;
-        renderTabs();
+        renderTimeframes();
+        renderWatchlist();
+        loadQuotes();
         load(false);
       })
       .catch(function (err) {
