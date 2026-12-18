@@ -333,6 +333,6 @@ def _cached_quote(sym):
 def get_quotes():
     """Quote every pair in the watchlist; one slow provider must not block the rest."""
     syms = list(SYMBOLS.values())
-    with ThreadPoolExecutor(max_workers=8) as pool:
+    with ThreadPoolExecutor(max_workers=10) as pool:
         quotes = list(pool.map(_cached_quote, syms))
     return {"quotes": quotes, "generated_at": iso(time.time())}

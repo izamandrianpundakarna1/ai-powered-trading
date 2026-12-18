@@ -1,28 +1,42 @@
-"""Daily ECB reference rates from Frankfurter, used when intraday FX is unavailable."""
+"""Daily ECB reference rates from Frankfurter, used when intraday FX is unavailable.
+
+Every FX pair in the registry is derived from one EUR-based table, so adding a
+pair there is enough for the fallback to cover it.
+"""
 
 from . import ProviderError, http_json
 
 URL = "https://api.frankfurter.dev/v1/latest"
 
 
+def _fx_currencies():
+    from ..config import SYMBOLS
+
+    currencies = set()
+    for sym in SYMBOLS.values():
+        if sym.kind != "fx":
+            continue
+        base, quote = sym.key.split("/")
+        currencies.update((base, quote))
+    currencies.discard("EUR")
+    return sorted(currencies)
+
+
 def usd_quotes():
-    """Return {pair: rate} for the pairs the terminal tracks (ECB daily reference)."""
-    data = http_json(URL, {"base": "EUR", "symbols": "USD,GBP,JPY,CHF,CAD,AUD,NZD"}, timeout=12)
-    r = data.get("rates") or {}
-    try:
-        return {
-            "EUR/USD": r["USD"],
-            "GBP/USD": r["USD"] / r["GBP"],
-            "USD/JPY": r["JPY"] / r["USD"],
-            "USD/CHF": r["CHF"] / r["USD"],
-            "USD/CAD": r["CAD"] / r["USD"],
-            "AUD/USD": r["USD"] / r["AUD"],
-            "NZD/USD": r["USD"] / r["NZD"],
-            "EUR/GBP": r["GBP"],
-            "EUR/JPY": r["JPY"],
-            "GBP/JPY": r["JPY"] / r["GBP"],
-            "AUD/JPY": r["JPY"] / r["AUD"],
-            "date": data.get("date"),
-        }
-    except (KeyError, ZeroDivisionError) as exc:
-        raise ProviderError("frankfurter: rates tidak lengkap") from exc
+    """Return {pair: rate} for every fx pair in the registry (ECB daily reference)."""
+    from ..config import SYMBOLS
+
+    data = http_json(URL, {"base": "EUR", "symbols": ",".join(_fx_currencies())}, timeout=12)
+    rates = {"EUR": 1.0}
+    rates.update(data.get("rates") or {})
+    out = {}
+    for sym in SYMBOLS.values():
+        if sym.kind != "fx":
+            continue
+        base, quote = sym.key.split("/")
+        try:
+            out[sym.key] = rates[quote] / rates[base]
+        except (KeyError, ZeroDivisionError) as exc:
+            raise ProviderError("frankfurter: kurs %s tidak lengkap" % sym.key) from exc
+    out["date"] = data.get("date")
+    return out

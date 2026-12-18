@@ -233,31 +233,58 @@ class TestAnalyst(unittest.TestCase):
 
 
 class TestRegistry(unittest.TestCase):
-    def test_symbol_registry_is_consistent(self):
+    EXPECTED_FX = {
+        "AUD/CAD", "AUD/CHF", "AUD/JPY", "AUD/NZD", "AUD/USD",
+        "CAD/CHF", "CAD/JPY", "CHF/JPY",
+        "EUR/AUD", "EUR/CHF", "EUR/GBP", "EUR/JPY", "EUR/NZD", "EUR/USD",
+        "GBP/AUD", "GBP/CAD", "GBP/CHF", "GBP/JPY", "GBP/NZD", "GBP/USD",
+        "NZD/CAD", "NZD/CHF", "NZD/JPY", "NZD/USD",
+        "USD/CAD", "USD/CHF", "USD/JPY",
+    }
+
+    def test_symbol_registry_matches_quote_list(self):
         from terminal.config import SYMBOLS, GROUP_ORDER
         slugs = [s.slug for s in SYMBOLS.values()]
         self.assertEqual(len(slugs), len(set(slugs)))
-        self.assertGreaterEqual(len(SYMBOLS), 15)
-        self.assertNotIn("XAU/USD", SYMBOLS)
+        self.assertEqual({k for k, s in SYMBOLS.items() if s.kind == "fx"}, self.EXPECTED_FX)
+        self.assertEqual([k for k, s in SYMBOLS.items() if s.kind == "crypto"], ["BTC/USDT"])
+        self.assertEqual(len(SYMBOLS), 28)
         for key, sym in SYMBOLS.items():
             self.assertEqual(sym.key, key)
             self.assertIn(sym.group, GROUP_ORDER)
             if sym.kind == "crypto":
                 self.assertEqual(sym.binance_symbol, key.replace("/", ""))
             else:
-                self.assertTrue(sym.yahoo_symbol.endswith("=X"))
-                self.assertIn(sym.decimals, (3, 5))
+                self.assertEqual(sym.yahoo_symbol, key.replace("/", "") + "=X")
+                expected_decimals = 3 if key.endswith("JPY") else 5
+                self.assertEqual(sym.decimals, expected_decimals)
 
-    def test_fx_quote_source_covers_every_fx_pair(self):
-        # the ECB fallback must be able to answer for every tracked fx pair
-        import re
+    def test_gold_is_excluded_on_request(self):
         from terminal.config import SYMBOLS
-        src = open(os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))),
-                                "terminal", "providers", "frankfurter.py"), encoding="utf-8").read()
-        for key, sym in SYMBOLS.items():
-            if sym.kind == "fx":
-                self.assertIn('"%s"' % key, src, "frankfurter tidak punya %s" % key)
-        self.assertTrue(re.search(r"symbols", src))
+        keys = set(SYMBOLS)
+        self.assertNotIn("XAU/USD", keys)
+        self.assertNotIn("GOLD", keys)
+        self.assertNotIn("XAUUSD", keys)
+
+    def test_frankfurter_derives_every_fx_pair_from_one_table(self):
+        from unittest import mock
+        from terminal.config import SYMBOLS
+        from terminal.providers import frankfurter
+        rates = {"USD": 2.0, "GBP": 1.0, "JPY": 400.0, "CHF": 1.5, "CAD": 3.0, "AUD": 3.5, "NZD": 4.0}
+        with mock.patch.object(frankfurter, "http_json",
+                               return_value={"rates": rates, "date": "2026-12-18"}) as fake:
+            quotes = frankfurter.usd_quotes()
+        fx_keys = {k for k, s in SYMBOLS.items() if s.kind == "fx"}
+        self.assertEqual({k for k in quotes if k != "date"}, fx_keys)
+        for k in fx_keys:
+            self.assertGreater(quotes[k], 0)
+        self.assertAlmostEqual(quotes["EUR/USD"], 2.0)      # USD per 1 EUR
+        self.assertAlmostEqual(quotes["USD/JPY"], 200.0)    # 400 / 2
+        self.assertAlmostEqual(quotes["GBP/JPY"], 400.0)    # 400 / 1
+        self.assertAlmostEqual(quotes["AUD/CAD"], 3.0 / 3.5)
+        requested = fake.call_args[0][1]["symbols"].split(",")
+        self.assertNotIn("EUR", requested)
+        self.assertEqual(set(requested), {"USD", "GBP", "JPY", "CHF", "CAD", "AUD", "NZD"})
 
 
 if __name__ == "__main__":

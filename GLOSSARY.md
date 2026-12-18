@@ -3,7 +3,7 @@
 Istilah proyek yang dipakai di kode, UI, dan percakapan. Satu istilah, satu arti.
 
 - **Terminal** — Aplikasi lokal ini: satu layar untuk melihat pasar, membaca sinyal, dan bertanya. Bukan robot trading; tidak pernah mengirim order.
-- **Pairs** — Daftar instrumen yang bisa dipilih di terminal (mis. BTC/USDT, EUR/USD). Di proyek ini "pairs" berarti daftar simbol, bukan strategi pairs-trading (spread/korelasi dua instrumen).
+- **Pairs** — Daftar instrumen yang bisa dipilih di terminal: 27 pasangan forex (AUD/CAD sampai USD/JPY) plus BTC/USDT; GOLD/XAUUSD tidak termasuk. Di proyek ini "pairs" berarti daftar simbol, bukan strategi pairs-trading (spread/korelasi dua instrumen).
 - **Simbol** — Satu instrumen yang sedang dilihat, ditulis BASE/QUOTE (contoh: BTC/USDT).
 - **Timeframe** — Interval satu candle: 15m, 1H, 4H, atau 1D.
 - **Snapshot** — Keadaan satu simbol pada satu timeframe saat diminta: candle, indikator, order flow, sinyal, berita. Data yang sama dipakai UI dan mesin tanya-jawab.

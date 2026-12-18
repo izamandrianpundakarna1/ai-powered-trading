@@ -2,7 +2,10 @@
 
 ## Status
 
-Diterima
+Digantikan oleh [0003](0003-daftar-pairs-dari-screenshot-quote.md)
+
+*Dokumen ini dipertahankan sebagai catatan keputusan sementara sebelum daftar pair yang asli
+terbaca.*
 
 ## Konteks
 

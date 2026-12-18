@@ -20,13 +20,15 @@ Variabel lingkungan opsional: `PORT` (default 8787), `HOST` (default 127.0.0.1).
 
 ## Yang ada di dalamnya
 
-- **Pairs (watchlist)**: 15 instrumen dalam tiga grup, lengkap dengan harga dan perubahan 24 jam
-  (`/api/quotes`, cache 60 detik):
-  - Crypto (Binance spot public mirror): BTC/USDT, ETH/USDT, SOL/USDT, BNB/USDT
-  - Forex majors (Yahoo Finance): EUR/USD, GBP/USD, USD/JPY, USD/CHF, USD/CAD, AUD/USD, NZD/USD
-  - Forex crosses (Yahoo Finance): EUR/GBP, EUR/JPY, GBP/JPY, AUD/JPY
-  XAU/USD tidak disertakan. Timeframe: 15m, 1H, 4H, 1D. Di layar lebar watchlist jadi kolom kiri;
-  di layar sempit jadi strip horizontal yang bisa di-scroll.
+- **Pairs (watchlist)**: 28 instrumen, mengikuti daftar Quote di aplikasi broker yang dikirim
+  pengguna (lihat `docs/adr/0003`), lengkap dengan harga dan perubahan 24 jam (`/api/quotes`,
+  cache 60 detik):
+  - Crypto (Binance spot public mirror): BTC/USDT
+  - Forex (Yahoo Finance, alfabetis): AUD/CAD, AUD/CHF, AUD/JPY, AUD/NZD, AUD/USD, CAD/CHF, CAD/JPY,
+    CHF/JPY, EUR/AUD, EUR/CHF, EUR/GBP, EUR/JPY, EUR/NZD, EUR/USD, GBP/AUD, GBP/CAD, GBP/CHF,
+    GBP/JPY, GBP/NZD, GBP/USD, NZD/CAD, NZD/CHF, NZD/JPY, NZD/USD, USD/CAD, USD/CHF, USD/JPY
+  GOLD/XAUUSD tidak disertakan. Timeframe: 15m, 1H, 4H, 1D. Di layar lebar watchlist jadi kolom kiri
+  yang bisa di-scroll; di layar sempit jadi strip horizontal.
 - **Tema**: gelap dan terang, tombol toggle di kanan atas. Kali pertama mengikuti preferensi OS;
   setelah pengguna memilih, pilihan disimpan di localStorage dan mengalahkan preferensi OS.
 - **Font**: Satoshi (400/500/700/900) di-bundle lokal di `web/fonts/` sebagai woff2 — tanpa CDN.
@@ -95,8 +97,9 @@ Contoh pemakaian: minta klien memanggil `analyze` untuk `EUR/USD` timeframe `4h`
 python -m unittest discover -s tests -v
 ```
 
-24 tes offline: indikator, order flow, aturan sinyal (tren naik/turun/flat, pengaruh volatilitas),
-parser RSS, routing pertanyaan, resample candle Yahoo, konsistensi registry simbol.
+25 tes offline: indikator, order flow, aturan sinyal (tren naik/turun/flat, pengaruh volatilitas),
+parser RSS, routing pertanyaan, resample candle Yahoo, konsistensi registry 28 pair, derivasi kurs
+ECB untuk semua pair forex.
 
 ## Struktur
 
