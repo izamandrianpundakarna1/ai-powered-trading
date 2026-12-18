@@ -1,0 +1,16 @@
+[build-system]
+requires = ["setuptools>=61"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "ai-powered-trading"
+version = "0.1.0"
+description = "Local AI trading terminal for BTC and 27 forex pairs (public data, stdlib only)"
+requires-python = ">=3.12"
+dependencies = []
+
+[tool.setuptools]
+py-modules = ["wsgi"]
+
+[tool.vercel]
+entrypoint = "wsgi:app"

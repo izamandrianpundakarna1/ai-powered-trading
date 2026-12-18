@@ -320,5 +320,30 @@ class TestApiDispatch(unittest.TestCase):
         self.assertIn("timeframe", payload["error"])
 
 
+class TestWsgiEntrypoint(unittest.TestCase):
+    def call(self, path, query=""):
+        import wsgi
+        captured = {}
+        def start_response(status, headers):
+            captured["status"] = status
+            captured["headers"] = dict(headers)
+        body = b"".join(wsgi.app({"PATH_INFO": path, "QUERY_STRING": query}, start_response))
+        return captured, body
+
+    def test_health(self):
+        cap, body = self.call("/api/health")
+        self.assertTrue(cap["status"].startswith("200"))
+        self.assertTrue(json.loads(body)["ok"])
+
+    def test_serves_index(self):
+        cap, body = self.call("/")
+        self.assertTrue(cap["status"].startswith("200"))
+        self.assertIn(b"AI Trading Terminal", body)
+
+    def test_unknown_path_is_404(self):
+        cap, body = self.call("/tidak-ada")
+        self.assertTrue(cap["status"].startswith("404"))
+
+
 if __name__ == "__main__":
     unittest.main()

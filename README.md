@@ -107,11 +107,11 @@ ECB untuk semua pair forex.
 
 ```
 local_server.py            HTTP server lokal + file statis
-api/                       fungsi serverless Vercel (health, config, quotes, snapshot, news, ask)
+wsgi.py                    entrypoint WSGI untuk Vercel (API + file statis dalam satu fungsi)
+pyproject.toml             metadata Python + tool.vercel.entrypoint = "wsgi:app"
 terminal/
   config.py                registry simbol (termasuk grup) & timeframe
-  api.py                   router JSON API, dipakai local_server.py dan api/*.py
-  vercel_api.py            adapter BaseHTTPRequestHandler untuk Vercel
+  api.py                   router JSON API, dipakai local_server.py dan wsgi.py
   providers/               binance.py, yahoo.py, frankfurter.py, news.py
   indicators.py            SMA/EMA/RSI/MACD/Bollinger/ATR/VWAP/swing
   orderflow.py             book imbalance + taker delta
@@ -122,18 +122,18 @@ terminal/
 public/                    index.html, style.css, app.js (vanilla, tanpa CDN)
   fonts/                   Satoshi-400/500/700/900.woff2 (Fontshare, ITF Free Font License)
 tests/test_core.py
-vercel.json                konfigurasi fungsi Vercel (includeFiles terminal/**, maxDuration 30)
 GLOSSARY.md                istilah proyek
 docs/adr/                  keputusan yang sulit dibalik
 ```
 
 ## Deploy ke Vercel
 
-Repo ini juga jalan sebagai situs statis + serverless Python di Vercel:
+Repo ini jalan di Vercel sebagai situs statis + satu Vercel Function Python:
 
 - `public/` disajikan sebagai file statis di root domain.
-- `api/*.py` jadi Vercel Function per route dan memanggil `terminal/api.py` yang sama dengan
-  server lokal. `includeFiles: terminal/**` di `vercel.json` ikut membundel paket `terminal/`.
+- `wsgi.py` mendefinisikan `app` (WSGI) dan ditunjuk lewat `pyproject.toml`
+  `[tool.vercel] entrypoint = "wsgi:app"`. Semua `/api/*` lewat `terminal/api.py` yang sama
+  dengan server lokal, plus fallback file statis.
 - Tanpa env LLM, `/api/ask` otomatis memakai mesin aturan (LLM hanya aktif kalau
   `LLM_BASE_URL`/`LLM_API_KEY`/`LLM_MODEL` diset di Environment Variables Vercel).
-- Cache TTL dan quotes berjalan per instance function (tidak ada state global yang dibagi).
+- Cache TTL berjalan per instance function (tidak ada state global yang dibagi).
