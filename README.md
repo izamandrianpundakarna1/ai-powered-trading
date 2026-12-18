@@ -1,0 +1,107 @@
+# AI Trading Terminal — Bitcoin & Forex
+
+Terminal riset pasar lokal: data publik Bitcoin dan forex, indikator yang dihitung di kode,
+order flow Binance, lalu sinyal deterministik yang setiap poinnya bisa ditelusuri ke alasannya.
+Tidak ada dependensi pihak ketiga — cukup Python 3.10+ (stdlib) dan browser.
+
+Inspirasinya dari obrolan soal "AI powered trading terminal": data mentah + agen AI yang bisa
+ditanya, bukan robot trading yang otomatis membeli/menjual.
+
+## Jalankan
+
+```bash
+cd ai-trading-terminal
+python server.py
+# buka http://127.0.0.1:8787
+```
+
+Windows: `py -3 server.py` atau `python server.py` dari folder proyek.
+Variabel lingkungan opsional: `PORT` (default 8787), `HOST` (default 127.0.0.1).
+
+## Yang ada di dalamnya
+
+- **Simbol**: BTC/USDT (Binance spot public mirror), EUR/USD, GBP/USD, USD/JPY, AUD/USD, USD/CHF
+  (Yahoo Finance chart API). Timeframe 15m, 1H, 4H, 1D.
+- **Chart**: candlestick canvas tanpa library, volume, EMA20/50, Bollinger 20, VWAP rolling 24 bar,
+  crosshair + tooltip OHLC.
+- **Order flow (BTC saja)**: imbalance bid/ask dari order book top 100 level, taker buy/sell delta
+  dari 1.000 aggregated trade terakhir, hitungan trade besar >= $50k.
+- **Indikator**: RSI14 (Wilder), MACD(12,26,9), Bollinger %B & width, ATR14, ATR%, VWAP, EMA20/50/200,
+  swing high/low 20 bar.
+- **Sinyal deterministik**: skor -100..+100 dari empat faktor berbobot
+  (tren maks +-25, momentum +-20, mean reversion +-14, order flow +-25).
+  Ambang LONG/SHORT di +-20. Level entry/stop/TP dihitung dari ATR (stop 1.5 ATR, TP 1.5R dan 2.5R).
+  Confidence diturunkan bila volatilitas di atas 1.5x rata-rata.
+- **Tanya terminal**: kotak pertanyaan di UI (`/api/ask`) dengan dua mesin:
+  - *rules* (selalu aktif): routing kata kunci ke snapshot yang sama.
+  - *llm* (opsional): endpoint OpenAI-compatible; model hanya menerima JSON snapshot, diminta
+    menjawab tanpa mengarang angka. Bila LLM gagal atau mengembalikan jawaban kosong, otomatis
+    jatuh ke mesin aturan.
+- **News**: Google News RSS per topik + Cointelegraph RSS untuk BTC.
+- **MCP server** (`python -m terminal.mcp_server`): stdio JSON-RPC untuk Claude/ChatGPT.
+  Tool: `market_snapshot`, `analyze`, `latest_news`, `ask_terminal`.
+
+## Konfigurasi LLM (opsional)
+
+```bash
+export LLM_BASE_URL=https://api.example.com/v1
+export LLM_API_KEY=...
+export LLM_MODEL=nama-model
+export LLM_MAX_TOKENS=1500   # model reasoning bisa butuh budget lebih besar
+python server.py
+```
+
+Tanpa variabel itu, terminal tetap jalan penuh dengan mesin aturan.
+
+## MCP untuk Claude Desktop / klien lain
+
+```json
+{
+  "mcpServers": {
+    "ai-trading-terminal": {
+      "command": "python",
+      "args": ["-m", "terminal.mcp_server"],
+      "cwd": "C:/Users/62812/projects/ai-trading-terminal"
+    }
+  }
+}
+```
+
+Contoh pemakaian: minta klien memanggil `analyze` untuk `EUR/USD` timeframe `4h`, lalu tanya
+`ask_terminal` dengan pertanyaan bebas.
+
+## Batasan yang jujur
+
+- Forex dari Yahoo Finance tidak punya volume dan order book, jadi VWAP forex memakai rata-rata
+  tertimbang waktu (ditandai di UI) dan faktor order flow = 0. Ini disebut juga di panel Catatan risiko.
+- Kalau data intraday forex gagal diambil, endpoint mengembalikan kurs referensi harian ECB
+  (Frankfurter) tanpa sinyal, dengan pesan di banner.
+- Data Binance diambil dari `data-api.binance.vision` (mirror publik) karena `api.binance.com`
+  bisa diblokir jaringan setempat.
+- Sinyal adalah olahan statistik, bukan nasihat keuangan. Tidak ada eksekusi order.
+
+## Tes
+
+```bash
+python -m unittest discover -s tests -v
+```
+
+21+ tes offline: indikator, order flow, aturan sinyal (tren naik/turun/flat, pengaruh volatilitas),
+parser RSS, routing pertanyaan, resample candle Yahoo.
+
+## Struktur
+
+```
+server.py                  HTTP server + JSON API
+terminal/
+  config.py                registry simbol & timeframe
+  providers/               binance.py, yahoo.py, frankfurter.py, news.py
+  indicators.py            SMA/EMA/RSI/MACD/Bollinger/ATR/VWAP/swing
+  orderflow.py             book imbalance + taker delta
+  signals.py               mesin skor deterministik
+  analyst.py               tanya-jawab (rules + LLM opsional)
+  service.py               orkestrasi snapshot + cache TTL
+  mcp_server.py            MCP stdio server
+web/                       index.html, style.css, app.js (vanilla, tanpa CDN)
+tests/test_core.py
+```

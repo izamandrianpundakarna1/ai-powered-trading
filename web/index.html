@@ -1,0 +1,134 @@
+<!doctype html>
+<html lang="id">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>AI Trading Terminal — BTC &amp; Forex</title>
+  <link rel="icon" href="data:,">
+  <link rel="stylesheet" href="/style.css">
+</head>
+<body>
+  <a class="skip" href="#main">Lewati ke konten</a>
+
+  <header class="topbar">
+    <div class="brand">
+      <span class="brand-mark" aria-hidden="true">AT</span>
+      <div>
+        <div class="brand-name">AI Trading Terminal</div>
+        <div class="brand-sub">Bitcoin &amp; forex · data publik</div>
+      </div>
+    </div>
+
+    <nav class="tabs" id="symbolTabs" aria-label="Simbol"></nav>
+
+    <div class="segmented" id="tfTabs" role="group" aria-label="Timeframe"></div>
+
+    <div class="status" id="status" role="status" aria-live="polite">Memuat konfigurasi…</div>
+  </header>
+
+  <main id="main">
+    <div class="notice" id="notice" hidden></div>
+
+    <div class="grid">
+      <section class="panel chart-panel" aria-labelledby="chartTitle">
+        <header class="panel-head chart-head">
+          <div class="price-block">
+            <h1 id="chartTitle">—</h1>
+            <div class="price-line">
+              <span class="price" id="lastPrice">—</span>
+              <span class="chg" id="changePct"></span>
+              <span class="muted small" id="priceMeta"></span>
+            </div>
+          </div>
+          <div class="overlays" role="group" aria-label="Overlay chart">
+            <label><input type="checkbox" id="ovEma" checked> EMA</label>
+            <label><input type="checkbox" id="ovBb" checked> Bollinger</label>
+            <label><input type="checkbox" id="ovVwap" checked> VWAP</label>
+          </div>
+        </header>
+        <div class="chart-wrap" id="chartWrap">
+          <canvas id="chart" role="img" aria-label="Grafik candlestick"></canvas>
+          <div class="tip" id="chartTip" hidden></div>
+          <div class="chart-loading" id="chartLoading" hidden>Mengambil data candle…</div>
+        </div>
+        <footer class="chart-foot">
+          <span id="chartMeta" class="muted small"></span>
+          <span class="legend" id="chartLegend" aria-hidden="true">
+            <span class="lg lg-ema20">EMA20</span>
+            <span class="lg lg-ema50">EMA50</span>
+            <span class="lg lg-bb">Bollinger 20</span>
+            <span class="lg lg-vwap">VWAP</span>
+          </span>
+        </footer>
+      </section>
+
+      <aside class="panel signal-panel" aria-labelledby="signalTitle">
+        <header class="panel-head">
+          <h2 id="signalTitle">Sinyal</h2>
+          <span class="tag" id="signalRegime">—</span>
+        </header>
+        <div class="bias-row">
+          <span class="bias" id="signalBias">—</span>
+          <span class="score" id="signalScore"></span>
+        </div>
+        <div class="meter" aria-hidden="true">
+          <div class="meter-track"><span class="meter-marker" id="scoreMarker"></span></div>
+          <div class="meter-labels"><span>-100</span><span>0</span><span>+100</span></div>
+        </div>
+        <div class="conf-row">
+          <span class="muted small">Keyakinan</span>
+          <div class="conf-bar"><span id="confFill"></span></div>
+          <span class="conf-val" id="confVal">—</span>
+        </div>
+        <dl class="kv" id="signalKv"></dl>
+        <h3 class="sub">Alasan</h3>
+        <ul class="reasons" id="signalReasons"></ul>
+        <div class="cautions" id="signalCautions" hidden></div>
+        <p class="disclaimer" id="disclaimer"></p>
+      </aside>
+    </div>
+
+    <div class="row row-3">
+      <section class="panel" aria-labelledby="indTitle">
+        <header class="panel-head"><h2 id="indTitle">Indikator</h2><span class="muted small" id="indMeta"></span></header>
+        <dl class="kv kv-2" id="indTable"></dl>
+      </section>
+
+      <section class="panel" aria-labelledby="flowTitle">
+        <header class="panel-head"><h2 id="flowTitle">Order flow</h2><span class="muted small" id="flowMeta"></span></header>
+        <div id="flowBody"></div>
+      </section>
+
+      <section class="panel" aria-labelledby="structTitle">
+        <header class="panel-head"><h2 id="structTitle">Struktur harga</h2><span class="muted small">20 bar terakhir</span></header>
+        <div id="structBody"></div>
+      </section>
+    </div>
+
+    <div class="row row-2">
+      <section class="panel" aria-labelledby="newsTitle">
+        <header class="panel-head"><h2 id="newsTitle">Berita terbaru</h2><span class="muted small">Google News · Cointelegraph</span></header>
+        <ol class="news" id="newsList"></ol>
+      </section>
+
+      <section class="panel" aria-labelledby="askTitle">
+        <header class="panel-head"><h2 id="askTitle">Tanya terminal</h2><span class="muted small" id="askEngine"></span></header>
+        <form class="ask-form" id="askForm">
+          <input id="askInput" name="q" type="text" autocomplete="off"
+                 placeholder="mis. kenapa sinyalnya neutral?" aria-label="Pertanyaan tentang simbol ini">
+          <button type="submit" id="askBtn">Tanya</button>
+        </form>
+        <div class="chips" id="askChips"></div>
+        <div class="answer" id="askAnswer" aria-live="polite"></div>
+      </section>
+    </div>
+
+    <footer class="foot">
+      Sumber: Binance public data mirror (BTC), Yahoo Finance (forex), Frankfurter/ECB (cadangan harian),
+      Google News RSS. Sinyal adalah olahan statistik, bukan nasihat keuangan.
+    </footer>
+  </main>
+
+  <script src="/app.js"></script>
+</body>
+</html>
