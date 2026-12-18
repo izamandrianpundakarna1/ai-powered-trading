@@ -11,11 +11,11 @@ ditanya, bukan robot trading yang otomatis membeli/menjual.
 
 ```bash
 cd ai-trading-terminal
-python server.py
+python local_server.py
 # buka http://127.0.0.1:8787
 ```
 
-Windows: `py -3 server.py` atau `python server.py` dari folder proyek.
+Windows: `py -3 local_server.py` atau `python local_server.py` dari folder proyek.
 Variabel lingkungan opsional: `PORT` (default 8787), `HOST` (default 127.0.0.1).
 
 ## Yang ada di dalamnya
@@ -61,7 +61,7 @@ export LLM_BASE_URL=https://api.example.com/v1
 export LLM_API_KEY=...
 export LLM_MODEL=nama-model
 export LLM_MAX_TOKENS=1500   # model reasoning bisa butuh budget lebih besar
-python server.py
+python local_server.py
 ```
 
 Tanpa variabel itu, terminal tetap jalan penuh dengan mesin aturan.
@@ -106,11 +106,11 @@ ECB untuk semua pair forex.
 ## Struktur
 
 ```
-server.py                  HTTP server lokal + file statis
+local_server.py            HTTP server lokal + file statis
 api/                       fungsi serverless Vercel (health, config, quotes, snapshot, news, ask)
 terminal/
   config.py                registry simbol (termasuk grup) & timeframe
-  api.py                   router JSON API, dipakai server.py dan api/*.py
+  api.py                   router JSON API, dipakai local_server.py dan api/*.py
   vercel_api.py            adapter BaseHTTPRequestHandler untuk Vercel
   providers/               binance.py, yahoo.py, frankfurter.py, news.py
   indicators.py            SMA/EMA/RSI/MACD/Bollinger/ATR/VWAP/swing

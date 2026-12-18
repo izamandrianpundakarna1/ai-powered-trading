@@ -1,6 +1,6 @@
 """HTTP server for the AI trading terminal (stdlib only).
 
-Run:  python server.py            (http://127.0.0.1:8787)
+Run:  python local_server.py      (http://127.0.0.1:8787)
 Env:  PORT, HOST, LLM_BASE_URL, LLM_API_KEY, LLM_MODEL
 
 The JSON API itself lives in terminal/api.py, shared with the Vercel functions
