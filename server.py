@@ -2,13 +2,15 @@
 
 Run:  python server.py            (http://127.0.0.1:8787)
 Env:  PORT, HOST, LLM_BASE_URL, LLM_API_KEY, LLM_MODEL
+
+The JSON API itself lives in terminal/api.py, shared with the Vercel functions
+in api/*.py, so the two deployments cannot drift apart.
 """
 
 import json
 import os
 import sys
 import time
-import traceback
 import urllib.parse
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
@@ -16,13 +18,9 @@ ROOT = os.path.dirname(os.path.abspath(__file__))
 if ROOT not in sys.path:
     sys.path.insert(0, ROOT)
 
-from terminal import analyst, service  # noqa: E402
-from terminal.config import SYMBOLS, TIMEFRAMES, GROUP_ORDER  # noqa: E402
-from terminal.providers import ProviderError  # noqa: E402
+from terminal import analyst, api  # noqa: E402
 
-WEB_DIR = os.path.join(ROOT, "web")
-DEFAULT_SYMBOL = "BTC/USDT"
-DEFAULT_TF = "1h"
+WEB_DIR = os.path.join(ROOT, "public")
 CONTENT_TYPES = {
     ".html": "text/html; charset=utf-8",
     ".js": "application/javascript; charset=utf-8",
@@ -43,7 +41,6 @@ class Handler(BaseHTTPRequestHandler):
         sys.stdout.write("[%s] %s\n" % (time.strftime("%H:%M:%S"), fmt % args))
         sys.stdout.flush()
 
-    # ---------------------------------------------------------- responders
     def _json(self, obj, status=200):
         raw = json.dumps(obj, ensure_ascii=False).encode("utf-8")
         self.send_response(status)
@@ -53,10 +50,8 @@ class Handler(BaseHTTPRequestHandler):
         self.end_headers()
         self.wfile.write(raw)
 
-    def _error_json(self, status, message, **extra):
-        payload = {"error": message}
-        payload.update(extra)
-        self._json(payload, status)
+    def _error_json(self, status, message):
+        self._json({"error": message}, status)
 
     def _static(self, rel_path):
         rel_path = rel_path.lstrip("/")
@@ -77,54 +72,13 @@ class Handler(BaseHTTPRequestHandler):
         self.end_headers()
         self.wfile.write(body)
 
-    # -------------------------------------------------------------- routing
     def do_GET(self):
         parsed = urllib.parse.urlparse(self.path)
-        path = parsed.path
-        query = urllib.parse.parse_qs(parsed.query)
-        try:
-            if path == "/api/health":
-                return self._json({"ok": True, "time": service.iso(time.time())})
-            if path == "/api/quotes":
-                return self._json(service.get_quotes())
-            if path == "/api/config":
-                return self._json({
-                    "symbols": [{"key": s.key, "slug": s.slug, "kind": s.kind, "decimals": s.decimals,
-                                 "group": s.group}
-                                for s in SYMBOLS.values()],
-                    "groups": list(GROUP_ORDER),
-                    "timeframes": [{"key": k, "label": TIMEFRAMES[k]["label"]} for k in TIMEFRAMES],
-                    "defaults": {"symbol": DEFAULT_SYMBOL, "timeframe": DEFAULT_TF},
-                    "llm": bool(analyst.llm_config()),
-                })
-            if path == "/api/snapshot":
-                symbol = query.get("symbol", [DEFAULT_SYMBOL])[0]
-                tf = query.get("tf", [DEFAULT_TF])[0]
-                snap = service.get_snapshot(symbol, tf)
-                snap["news"] = service.get_news(symbol)
-                return self._json(snap)
-            if path == "/api/news":
-                symbol = query.get("symbol", [DEFAULT_SYMBOL])[0]
-                if symbol not in SYMBOLS:
-                    return self._error_json(400, "simbol tidak dikenal: %s" % symbol)
-                return self._json({"symbol": symbol, "news": service.get_news(symbol)})
-            if path == "/api/ask":
-                question = query.get("q", [""])[0]
-                symbol = query.get("symbol", [DEFAULT_SYMBOL])[0]
-                tf = query.get("tf", [DEFAULT_TF])[0]
-                snap = service.get_snapshot(symbol, tf)
-                result = analyst.answer(question, snap, service.get_news(symbol))
-                return self._json(result)
-            if path.startswith("/api/"):
-                return self._error_json(404, "endpoint tidak ada: %s" % path)
-            return self._static(path)
-        except ValueError as exc:
-            return self._error_json(400, str(exc))
-        except ProviderError as exc:
-            return self._error_json(502, "Gagal mengambil data: %s" % exc)
-        except Exception as exc:  # noqa: BLE001 - last line of defence for the API
-            traceback.print_exc()
-            return self._error_json(500, "Kesalahan internal: %s" % exc)
+        if parsed.path.startswith("/api/"):
+            query = urllib.parse.parse_qs(parsed.query)
+            status, payload = api.dispatch(parsed.path, query)
+            return self._json(payload, status)
+        return self._static(parsed.path)
 
 
 def main():

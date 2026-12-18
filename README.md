@@ -31,7 +31,7 @@ Variabel lingkungan opsional: `PORT` (default 8787), `HOST` (default 127.0.0.1).
   yang bisa di-scroll; di layar sempit jadi strip horizontal.
 - **Tema**: gelap dan terang, tombol toggle di kanan atas. Kali pertama mengikuti preferensi OS;
   setelah pengguna memilih, pilihan disimpan di localStorage dan mengalahkan preferensi OS.
-- **Font**: Satoshi (400/500/700/900) di-bundle lokal di `web/fonts/` sebagai woff2 — tanpa CDN.
+- **Font**: Satoshi (400/500/700/900) di-bundle lokal di `public/fonts/` sebagai woff2 — tanpa CDN.
   Semua teks UI memakai Satoshi; angka dan kode pair tetap monospace.
 - **Chart**: candlestick canvas tanpa library, volume, EMA20/50, Bollinger 20, VWAP rolling 24 bar,
   crosshair + tooltip OHLC, geser (drag / swipe) untuk melihat bar lama sampai 220 bar, scroll / pinch
@@ -106,9 +106,12 @@ ECB untuk semua pair forex.
 ## Struktur
 
 ```
-server.py                  HTTP server + JSON API
+server.py                  HTTP server lokal + file statis
+api/                       fungsi serverless Vercel (health, config, quotes, snapshot, news, ask)
 terminal/
   config.py                registry simbol (termasuk grup) & timeframe
+  api.py                   router JSON API, dipakai server.py dan api/*.py
+  vercel_api.py            adapter BaseHTTPRequestHandler untuk Vercel
   providers/               binance.py, yahoo.py, frankfurter.py, news.py
   indicators.py            SMA/EMA/RSI/MACD/Bollinger/ATR/VWAP/swing
   orderflow.py             book imbalance + taker delta
@@ -116,9 +119,21 @@ terminal/
   analyst.py               tanya-jawab (rules + LLM opsional)
   service.py               orkestrasi snapshot, quotes, cache TTL
   mcp_server.py            MCP stdio server
-web/                       index.html, style.css, app.js (vanilla, tanpa CDN)
+public/                    index.html, style.css, app.js (vanilla, tanpa CDN)
   fonts/                   Satoshi-400/500/700/900.woff2 (Fontshare, ITF Free Font License)
 tests/test_core.py
+vercel.json                konfigurasi fungsi Vercel (includeFiles terminal/**, maxDuration 30)
 GLOSSARY.md                istilah proyek
 docs/adr/                  keputusan yang sulit dibalik
 ```
+
+## Deploy ke Vercel
+
+Repo ini juga jalan sebagai situs statis + serverless Python di Vercel:
+
+- `public/` disajikan sebagai file statis di root domain.
+- `api/*.py` jadi Vercel Function per route dan memanggil `terminal/api.py` yang sama dengan
+  server lokal. `includeFiles: terminal/**` di `vercel.json` ikut membundel paket `terminal/`.
+- Tanpa env LLM, `/api/ask` otomatis memakai mesin aturan (LLM hanya aktif kalau
+  `LLM_BASE_URL`/`LLM_API_KEY`/`LLM_MODEL` diset di Environment Variables Vercel).
+- Cache TTL dan quotes berjalan per instance function (tidak ada state global yang dibagi).

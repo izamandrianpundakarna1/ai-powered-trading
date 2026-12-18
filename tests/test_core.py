@@ -287,5 +287,38 @@ class TestRegistry(unittest.TestCase):
         self.assertEqual(set(requested), {"USD", "GBP", "JPY", "CHF", "CAD", "AUD", "NZD"})
 
 
+class TestApiDispatch(unittest.TestCase):
+    def test_health(self):
+        from terminal import api
+        status, payload = api.dispatch("/api/health", {})
+        self.assertEqual(status, 200)
+        self.assertTrue(payload["ok"])
+
+    def test_config_lists_pairs(self):
+        from terminal import api
+        status, payload = api.dispatch("/api/config", {})
+        self.assertEqual(status, 200)
+        self.assertEqual(len(payload["symbols"]), 28)
+        self.assertEqual(payload["defaults"]["symbol"], "BTC/USDT")
+        self.assertIn("Crypto", payload["groups"])
+
+    def test_unknown_route_is_404(self):
+        from terminal import api
+        status, payload = api.dispatch("/api/nope", {})
+        self.assertEqual(status, 404)
+        self.assertIn("error", payload)
+
+    def test_bad_symbol_is_400(self):
+        from terminal import api
+        status, payload = api.dispatch("/api/news", {"symbol": ["NOPE/XXX"]})
+        self.assertEqual(status, 400)
+
+    def test_bad_timeframe_is_400_without_network(self):
+        from terminal import api
+        status, payload = api.dispatch("/api/snapshot", {"symbol": ["BTC/USDT"], "tf": ["7m"]})
+        self.assertEqual(status, 400)
+        self.assertIn("timeframe", payload["error"])
+
+
 if __name__ == "__main__":
     unittest.main()
