@@ -356,7 +356,19 @@ main { padding: 14px 18px 22px; max-width: 1580px; margin: 0 auto; }
   background: var(--chart-bg);
   overflow: hidden;
 }
-#chart { display: block; width: 100%; height: 100%; }
+#chart { display: block; width: 100%; height: 100%; touch-action: pan-y; cursor: grab; user-select: none; }
+#chart.dragging { cursor: grabbing; }
+
+.chart-hint { color: var(--dim); }
+.chart-btn {
+  background: transparent;
+  border: 1px solid var(--accent);
+  color: var(--accent);
+  font-size: 11.5px;
+  padding: 3px 8px;
+  border-radius: var(--radius-sm);
+}
+.chart-btn:hover { background: var(--accent-soft); }
 
 .chart-loading {
   position: absolute;
@@ -601,6 +613,7 @@ main { padding: 14px 18px 22px; max-width: 1580px; margin: 0 auto; }
   .row-3 > .panel:last-child { grid-column: auto; }
   .price { font-size: 20px; }
   .kv-2 { grid-template-columns: auto 1fr; }
+  .chart-hint { display: none; }
 }
 
 @media (prefers-reduced-motion: reduce) {

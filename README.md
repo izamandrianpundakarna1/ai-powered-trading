@@ -34,7 +34,9 @@ Variabel lingkungan opsional: `PORT` (default 8787), `HOST` (default 127.0.0.1).
 - **Font**: Satoshi (400/500/700/900) di-bundle lokal di `web/fonts/` sebagai woff2 — tanpa CDN.
   Semua teks UI memakai Satoshi; angka dan kode pair tetap monospace.
 - **Chart**: candlestick canvas tanpa library, volume, EMA20/50, Bollinger 20, VWAP rolling 24 bar,
-  crosshair + tooltip OHLC. Warna chart dibaca dari token CSS yang sama dengan tema.
+  crosshair + tooltip OHLC, geser (drag / swipe) untuk melihat bar lama sampai 220 bar, scroll / pinch
+  untuk zoom 30-220 bar, tombol "Ke candle terbaru". Warna chart dibaca dari token CSS yang sama
+  dengan tema. Data di-refresh otomatis tiap 10 detik (cache server: candle 12 dtk, snapshot 8 dtk).
 - **Order flow (semua pair crypto)**: imbalance bid/ask dari order book top 100 level, taker buy/sell
   delta dari 1.000 aggregated trade terakhir, hitungan trade besar >= $50k. Forex tidak punya order book publik.
 - **Indikator**: RSI14 (Wilder), MACD(12,26,9), Bollinger %B & width, ATR14, ATR%, VWAP, EMA20/50/200,

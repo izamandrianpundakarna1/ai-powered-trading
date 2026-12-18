@@ -9,11 +9,11 @@ from . import cache, indicators, orderflow, signals
 from .config import CANDLE_WINDOW, SYMBOLS, TIMEFRAMES, DISCLAIMER
 from .providers import ProviderError, binance, frankfurter, news, yahoo
 
-CANDLE_TTL = 45
-SNAPSHOT_TTL = 20
-FLOW_TTL = 15
+CANDLE_TTL = 12
+SNAPSHOT_TTL = 8
+FLOW_TTL = 8
 NEWS_TTL = 300
-TICKER_TTL = 60
+TICKER_TTL = 15
 QUOTE_TTL = 60
 
 

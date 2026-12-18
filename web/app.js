@@ -4,9 +4,12 @@
 (function () {
   "use strict";
 
-  var REFRESH_MS = 30000;
+  var REFRESH_MS = 10000;
   var QUOTES_MS = 60000;
   var THEME_KEY = "att-theme";
+  var MIN_BARS = 30;
+  var MAX_BARS = 220;
+  var DEFAULT_BARS = 110;
   var state = {
     cfg: null,
     symbol: "BTC/USDT",
@@ -17,6 +20,11 @@
     reqId: 0,
     hover: null,
     geo: null,
+    zoom: DEFAULT_BARS,
+    offset: 0,
+    pointers: {},
+    drag: null,
+    pinch: null,
     lastLoadedAt: 0
   };
 
@@ -219,6 +227,8 @@
     state.symbol = sym;
     state.snap = null;
     state.hover = null;
+    state.zoom = DEFAULT_BARS;
+    state.offset = 0;
     renderWatchlist();
     clearAnswer();
     load(false);
@@ -229,6 +239,8 @@
     state.tf = tf;
     state.snap = null;
     state.hover = null;
+    state.zoom = DEFAULT_BARS;
+    state.offset = 0;
     renderTimeframes();
     clearAnswer();
     load(false);
@@ -286,7 +298,7 @@
         }
         renderSnapshot();
         renderWatchlist();
-        setStatus("ok", "Diperbarui " + clockNow() + " · " + out.data.source + " · auto 30d");
+        setStatus("ok", "Diperbarui " + clockNow() + " · " + out.data.source + " · auto 10d");
         if (out.data.notice) showNotice(out.data.notice, false);
         else hideNotice();
       })
@@ -579,13 +591,20 @@
     }
 
     var all = snap.candles, n = all.length;
-    var visible = Math.min(n, 110);
-    var start = n - visible;
-    var candles = all.slice(start);
+    var maxBars = Math.min(n, MAX_BARS);
+    var minBars = Math.min(MIN_BARS, maxBars);
+    var visible = Math.max(minBars, Math.min(Math.round(state.zoom) || DEFAULT_BARS, maxBars));
+    var maxOffset = Math.max(0, n - visible);
+    var offset = Math.max(0, Math.min(Math.round(state.offset) || 0, maxOffset));
+    state.zoom = visible;
+    state.offset = offset;
+    var start = n - offset - visible;
+    var end = start + visible;
+    var candles = all.slice(start, end);
     var series = snap.series || {};
     function sliceSeries(key) {
       var arr = series[key] || [];
-      return arr.length === n ? arr.slice(start) : [];
+      return arr.length === n ? arr.slice(start, end) : [];
     }
     var ema20 = sliceSeries("ema20"), ema50 = sliceSeries("ema50");
     var bbU = sliceSeries("bb_upper"), bbL = sliceSeries("bb_lower");
@@ -748,9 +767,18 @@
     ctx.textBaseline = "middle";
     ctx.fillText(label, padL + plotW + 7, lastY + 0.5);
 
-    state.geo = { padL: padL, padT: padT, plotW: plotW, priceH: priceH, slot: slot, visible: visible, start: start, candles: candles, yAt: yAt, xAt: xAt, min: min, max: max, pal: pal };
+    state.geo = { padL: padL, padT: padT, plotW: plotW, priceH: priceH, slot: slot, visible: visible,
+                  start: start, end: end, n: n, candles: candles, yAt: yAt, xAt: xAt, min: min, max: max, pal: pal };
+
+    updateJumpButton();
 
     if (state.hover !== null) drawCrosshair();
+    else $("chartTip").hidden = true;
+  }
+
+  function updateJumpButton() {
+    var btn = $("jumpLatest");
+    if (btn) btn.hidden = !(state.offset > 0);
   }
 
   function drawCrosshair() {
@@ -803,6 +831,101 @@
     state.hover = null;
     $("chartTip").hidden = true;
     drawChart();
+  }
+
+  // ------------------------------------------------------------- pan & zoom
+  function clamp(v, lo, hi) { return Math.max(lo, Math.min(hi, v)); }
+
+  function clearHover() {
+    state.hover = null;
+    $("chartTip").hidden = true;
+  }
+
+  function zoomTo(nextZoom, clientX) {
+    var geo = state.geo;
+    if (!geo) return;
+    var n = geo.n;
+    var maxBars = Math.min(n, MAX_BARS);
+    var minBars = Math.min(MIN_BARS, maxBars);
+    var nz = clamp(Math.round(nextZoom), minBars, maxBars);
+    if (nz === geo.visible) return;
+    var rect = $("chart").getBoundingClientRect();
+    var mx = clientX - rect.left;
+    var idx = clamp(Math.floor((mx - geo.padL) / geo.slot), 0, geo.visible - 1);
+    var anchorBar = geo.start + idx;
+    var newOffset = n - (anchorBar - idx + nz);
+    state.zoom = nz;
+    state.offset = clamp(newOffset, 0, Math.max(0, n - nz));
+    clearHover();
+    drawChart();
+  }
+
+  function onPointerDown(ev) {
+    if (ev.pointerType === "mouse" && ev.button !== 0) return;
+    try { ev.currentTarget.setPointerCapture(ev.pointerId); } catch (e) { /* synthetic events */ }
+    ev.currentTarget.classList.add("dragging");
+    state.pointers[ev.pointerId] = { x: ev.clientX, y: ev.clientY };
+    var ids = Object.keys(state.pointers);
+    if (ids.length === 1) {
+      state.drag = { id: ev.pointerId, startX: ev.clientX, startOffset: state.offset, moved: false };
+    } else if (ids.length === 2) {
+      var p1 = state.pointers[ids[0]], p2 = state.pointers[ids[1]];
+      state.pinch = { dist: Math.hypot(p1.x - p2.x, p1.y - p2.y) || 1, zoom: state.zoom };
+      state.drag = null;
+    }
+  }
+
+  function onPointerMove(ev) {
+    if (!state.pointers[ev.pointerId]) {
+      if (!state.drag) onChartMove(ev);
+      return;
+    }
+    state.pointers[ev.pointerId].x = ev.clientX;
+    state.pointers[ev.pointerId].y = ev.clientY;
+
+    if (state.pinch && Object.keys(state.pointers).length >= 2) {
+      var ids = Object.keys(state.pointers);
+      var p1 = state.pointers[ids[0]], p2 = state.pointers[ids[1]];
+      var dist = Math.hypot(p1.x - p2.x, p1.y - p2.y) || 1;
+      zoomTo(state.pinch.zoom * state.pinch.dist / dist, (p1.x + p2.x) / 2);
+      return;
+    }
+    if (state.drag && state.drag.id === ev.pointerId) {
+      var dx = ev.clientX - state.drag.startX;
+      if (Math.abs(dx) > 3) state.drag.moved = true;
+      if (state.drag.moved && state.geo) {
+        var bars = Math.round(dx / state.geo.slot);
+        var maxOffset = Math.max(0, state.geo.n - state.geo.visible);
+        var next = clamp(state.drag.startOffset + bars, 0, maxOffset);
+        if (next !== state.offset) {
+          state.offset = next;
+          clearHover();
+          drawChart();
+        }
+      }
+    }
+  }
+
+  function endPointer(ev) {
+    delete state.pointers[ev.pointerId];
+    if (Object.keys(state.pointers).length < 2) state.pinch = null;
+    if (state.drag && state.drag.id === ev.pointerId) state.drag = null;
+    if (!Object.keys(state.pointers).length) {
+      var cv = $("chart");
+      if (cv) cv.classList.remove("dragging");
+    }
+  }
+
+  function onPointerLeave() {
+    if (state.drag || state.pinch) return;
+    onChartLeave();
+  }
+
+  function onWheel(ev) {
+    ev.preventDefault();
+    if (!state.geo) return;
+    var factor = ev.deltaY < 0 ? 1 / 1.15 : 1.15;
+    zoomTo(state.zoom * factor, ev.clientX);
   }
 
   // --------------------------------------------------------------------- ask
@@ -862,8 +985,18 @@
       ev.preventDefault();
       ask($("askInput").value);
     });
-    $("chart").addEventListener("mousemove", onChartMove);
-    $("chart").addEventListener("mouseleave", onChartLeave);
+    var canvas = $("chart");
+    canvas.addEventListener("pointerdown", onPointerDown);
+    canvas.addEventListener("pointermove", onPointerMove);
+    canvas.addEventListener("pointerup", endPointer);
+    canvas.addEventListener("pointercancel", endPointer);
+    canvas.addEventListener("pointerleave", onPointerLeave);
+    canvas.addEventListener("wheel", onWheel, { passive: false });
+    $("jumpLatest").addEventListener("click", function () {
+      state.offset = 0;
+      clearHover();
+      drawChart();
+    });
     ["ovEma", "ovBb", "ovVwap"].forEach(function (id) {
       $(id).addEventListener("change", drawChart);
     });
