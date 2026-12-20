@@ -1,7 +1,7 @@
 """Transport-independent JSON API.
 
-Both the local stdlib server (server.py) and the Vercel serverless functions
-(api/*.py) call dispatch(), so every route has exactly one implementation.
+Both the local stdlib server (local_server.py) and the Vercel entrypoint
+(wsgi.py, Flask) call dispatch(), so every route has exactly one implementation.
 """
 
 import time

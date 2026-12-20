@@ -2,7 +2,8 @@
 
 Terminal riset pasar lokal: data publik Bitcoin dan forex, indikator yang dihitung di kode,
 order flow Binance, lalu sinyal deterministik yang setiap poinnya bisa ditelusuri ke alasannya.
-Tidak ada dependensi pihak ketiga — cukup Python 3.10+ (stdlib) dan browser.
+Versi lokal tidak butuh dependensi pihak ketiga — cukup Python 3.10+ (stdlib) dan browser.
+`flask` hanya dipakai entrypoint deploy Vercel (`wsgi.py`), bukan oleh `local_server.py`.
 
 Inspirasinya dari obrolan soal "AI powered trading terminal": data mentah + agen AI yang bisa
 ditanya, bukan robot trading yang otomatis membeli/menjual.
@@ -99,16 +100,17 @@ Contoh pemakaian: minta klien memanggil `analyze` untuk `EUR/USD` timeframe `4h`
 python -m unittest discover -s tests -v
 ```
 
-25 tes offline: indikator, order flow, aturan sinyal (tren naik/turun/flat, pengaruh volatilitas),
-parser RSS, routing pertanyaan, resample candle Yahoo, konsistensi registry 28 pair, derivasi kurs
-ECB untuk semua pair forex.
+33 tes, semuanya tanpa jaringan: indikator, order flow, aturan sinyal (tren naik/turun/flat,
+pengaruh volatilitas), parser RSS, routing pertanyaan, resample candle Yahoo, konsistensi registry
+28 pair, derivasi kurs ECB untuk semua pair forex, plus routing `/api/*` dan entrypoint Vercel.
+Dua tes entrypoint otomatis di-skip kalau `flask` belum terpasang (`pip install -r requirements.txt`).
 
 ## Struktur
 
 ```
-local_server.py            HTTP server lokal + file statis
-wsgi.py                    entrypoint WSGI untuk Vercel (API + file statis dalam satu fungsi)
-pyproject.toml             metadata Python + tool.vercel.entrypoint = "wsgi:app"
+local_server.py            HTTP server lokal + file statis (stdlib saja)
+wsgi.py                    aplikasi Flask untuk Vercel; semua /api/* lewat terminal/api.py
+requirements.txt           flask (hanya untuk entrypoint Vercel)
 terminal/
   config.py                registry simbol (termasuk grup) & timeframe
   api.py                   router JSON API, dipakai local_server.py dan wsgi.py
@@ -130,10 +132,13 @@ docs/adr/                  keputusan yang sulit dibalik
 
 Repo ini jalan di Vercel sebagai situs statis + satu Vercel Function Python:
 
-- `public/` disajikan sebagai file statis di root domain.
-- `wsgi.py` mendefinisikan `app` (WSGI) dan ditunjuk lewat `pyproject.toml`
-  `[tool.vercel] entrypoint = "wsgi:app"`. Semua `/api/*` lewat `terminal/api.py` yang sama
-  dengan server lokal, plus fallback file statis.
+- `public/` disajikan sebagai file statis di root domain (Vercel menyajikan folder `public/`
+  otomatis, jadi tidak perlu konfigurasi tambahan).
+- `wsgi.py` adalah aplikasi Flask (`app`) dan berisi satu route `/api/<path:rest>` yang meneruskan
+  request ke `terminal.api.dispatch` — router yang sama dengan `local_server.py`, jadi tidak ada
+  logika API yang diduplikasi. Runtime Python dideteksi Vercel dari `flask` di `requirements.txt`.
 - Tanpa env LLM, `/api/ask` otomatis memakai mesin aturan (LLM hanya aktif kalau
   `LLM_BASE_URL`/`LLM_API_KEY`/`LLM_MODEL` diset di Environment Variables Vercel).
 - Cache TTL berjalan per instance function (tidak ada state global yang dibagi).
+- `local_server.py` tidak dipakai di Vercel; dia tetap jalur utama untuk pemakaian lokal karena
+  hanya butuh stdlib.

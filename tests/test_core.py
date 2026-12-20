@@ -320,29 +320,29 @@ class TestApiDispatch(unittest.TestCase):
         self.assertIn("timeframe", payload["error"])
 
 
-class TestWsgiEntrypoint(unittest.TestCase):
-    def call(self, path, query=""):
-        import wsgi
-        captured = {}
-        def start_response(status, headers):
-            captured["status"] = status
-            captured["headers"] = dict(headers)
-        body = b"".join(wsgi.app({"PATH_INFO": path, "QUERY_STRING": query}, start_response))
-        return captured, body
+class TestVercelEntrypoint(unittest.TestCase):
+    def client(self):
+        try:
+            import wsgi
+        except ImportError as exc:
+            self.skipTest("flask tidak terpasang: %s" % exc)
+        return wsgi.app.test_client()
 
     def test_health(self):
-        cap, body = self.call("/api/health")
-        self.assertTrue(cap["status"].startswith("200"))
-        self.assertTrue(json.loads(body)["ok"])
+        r = self.client().get("/api/health")
+        self.assertEqual(r.status_code, 200)
+        self.assertTrue(r.get_json()["ok"])
 
-    def test_serves_index(self):
-        cap, body = self.call("/")
-        self.assertTrue(cap["status"].startswith("200"))
-        self.assertIn(b"AI Trading Terminal", body)
+    def test_unknown_api_is_404_json(self):
+        r = self.client().get("/api/nope")
+        self.assertEqual(r.status_code, 404)
+        self.assertIn("error", r.get_json())
 
-    def test_unknown_path_is_404(self):
-        cap, body = self.call("/tidak-ada")
-        self.assertTrue(cap["status"].startswith("404"))
+    def test_index_is_served_from_public(self):
+        root = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+        with open(os.path.join(root, "public", "index.html"), encoding="utf-8") as fh:
+            html = fh.read()
+        self.assertIn("AI Trading Terminal", html)
 
 
 if __name__ == "__main__":
