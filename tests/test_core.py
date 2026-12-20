@@ -4,6 +4,7 @@ import math
 import os
 import sys
 import unittest
+from unittest import mock
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
@@ -343,6 +344,204 @@ class TestVercelEntrypoint(unittest.TestCase):
         with open(os.path.join(root, "public", "index.html"), encoding="utf-8") as fh:
             html = fh.read()
         self.assertIn("AI Trading Terminal", html)
+
+
+class TestProviderChain(unittest.TestCase):
+    """Rantai provider: urutan, fallback, dan rujukan ke mesin aturan."""
+
+    def providers(self, names_env, extras=None):
+        env = {"LLM_PROVIDERS": names_env}
+        env.update(extras or {})
+        with mock.patch.dict(os.environ, env, clear=False):
+            for legacy in ("LLM_BASE_URL", "LLM_API_KEY", "LLM_MODEL"):
+                os.environ.pop(legacy, None)
+            return analyst.llm_providers()
+
+    def test_order_follows_llm_providers(self):
+        chain = self.providers("gemini,groq", {
+            "GEMINI_BASE_URL": "https://gen.test/v1", "GEMINI_API_KEY": "k1", "GEMINI_MODEL": "gen-flash",
+            "GROQ_BASE_URL": "https://groq.test/openai/v1", "GROQ_API_KEY": "k2", "GROQ_MODEL": "gpt-oss-120b",
+        })
+        self.assertEqual([p["name"] for p in chain], ["gemini", "groq"])
+        self.assertEqual(chain[0]["model"], "gen-flash")
+        self.assertEqual(chain[1]["base_url"], "https://groq.test/openai/v1")
+
+    def test_incomplete_provider_is_skipped(self):
+        chain = self.providers("gemini,groq", {
+            "GEMINI_BASE_URL": "https://gen.test/v1", "GEMINI_API_KEY": "", "GEMINI_MODEL": "gen-flash",
+            "GROQ_BASE_URL": "https://groq.test/openai/v1", "GROQ_API_KEY": "k2", "GROQ_MODEL": "gpt-oss-120b",
+        })
+        self.assertEqual([p["name"] for p in chain], ["groq"])
+
+    def test_legacy_single_provider_still_works(self):
+        with mock.patch.dict(os.environ, {}, clear=False):
+            for key in ("LLM_PROVIDERS",):
+                os.environ.pop(key, None)
+            os.environ["LLM_BASE_URL"] = "https://legacy.test/v1"
+            os.environ["LLM_API_KEY"] = "k"
+            os.environ["LLM_MODEL"] = "m"
+            chain = analyst.llm_providers()
+        self.assertEqual([p["name"] for p in chain], ["llm"])
+
+    def test_default_budget_is_small_enough_for_free_tiers(self):
+        p = self.providers("groq", {"GROQ_BASE_URL": "https://g/v1", "GROQ_API_KEY": "k", "GROQ_MODEL": "m"})[0]
+        self.assertEqual(p["max_tokens"], analyst.DEFAULT_MAX_TOKENS)
+        self.assertLessEqual(p["max_tokens"], 800)
+
+    def test_first_provider_failure_falls_through_to_the_second(self):
+        chain = [{"name": "gemini", "model": "gen", "base_url": "x", "api_key": "k", "max_tokens": 600, "timeout": 5},
+                 {"name": "groq", "model": "gpt-oss", "base_url": "y", "api_key": "k", "max_tokens": 600, "timeout": 5}]
+        calls = []
+
+        def fake(question, snap, news, cfg, timeout=None):
+            calls.append(cfg["name"])
+            if cfg["name"] == "gemini":
+                raise OSError("HTTP Error 429: Too Many Requests")
+            return "jawaban dari groq"
+
+        snap = {"symbol": "BTC/USDT", "price": 1.0, "signal": None}
+        with mock.patch.object(analyst, "answer_llm", side_effect=fake):
+            out = analyst.answer("halo", snap, [], providers=chain)
+        self.assertEqual(calls, ["gemini", "groq"])
+        self.assertEqual(out["engine"], "llm")
+        self.assertEqual(out["provider"], "groq")
+        self.assertIn("gemini", out["fallbacks"][0])
+
+    def test_all_providers_failing_returns_rules_with_reason(self):
+        chain = [{"name": "gemini", "model": "g", "base_url": "x", "api_key": "k", "max_tokens": 600, "timeout": 5},
+                 {"name": "groq", "model": "q", "base_url": "y", "api_key": "k", "max_tokens": 600, "timeout": 5}]
+        snap = {"symbol": "BTC/USDT", "price": 110.0, "decimals": 2, "change_24h_pct": 1.0,
+                "signal": {"bias": "NEUTRAL", "score": 0, "confidence": 50, "regime": "range",
+                           "entry": None, "stop": None, "tp1": None, "tp2": None,
+                           "levels": {"support": 100.0, "resistance": 120.0}}}
+        with mock.patch.object(analyst, "answer_llm", side_effect=OSError("HTTP Error 500")):
+            out = analyst.answer("harga berapa?", snap, [], providers=chain)
+        self.assertEqual(out["engine"], "rules")
+        self.assertIn("gemini", out["llm_error"])
+        self.assertIn("groq", out["llm_error"])
+        self.assertIn("110.00", out["answer"])
+
+
+class TestAskGuards(unittest.TestCase):
+    def setUp(self):
+        from terminal import askguard
+        self.g = askguard
+        askguard.reset()
+
+    def test_rate_limit_blocks_after_limit(self):
+        now = 1_000.0
+        self.assertTrue(self.g.rate_limit("1.2.3.4", now=now, limit=2)[0])
+        self.assertTrue(self.g.rate_limit("1.2.3.4", now=now + 1, limit=2)[0])
+        allowed, retry_after, remaining = self.g.rate_limit("1.2.3.4", now=now + 2, limit=2)
+        self.assertFalse(allowed)
+        self.assertGreater(retry_after, 0)
+        self.assertEqual(remaining, 0)
+        # client lain tidak ikut kena
+        self.assertTrue(self.g.rate_limit("5.6.7.8", now=now + 2, limit=2)[0])
+        # jendela baru membuka lagi
+        self.assertTrue(self.g.rate_limit("1.2.3.4", now=now + 61, limit=2)[0])
+
+    def test_rate_limit_zero_disables(self):
+        self.assertTrue(self.g.rate_limit("1.1.1.1", now=1.0, limit=0)[0] * 50)
+
+    def test_daily_budget_caps_llm_calls(self):
+        with mock.patch.dict(os.environ, {"ASK_LLM_DAILY_CAP": "2"}):
+            self.g.reset()
+            day = 1_700_000_000.0
+            self.assertEqual(self.g.llm_budget(now=day)[0:3], (True, 0, 2))
+            self.g.note_llm_call(now=day)
+            self.g.note_llm_call(now=day)
+            allowed, used, cap = self.g.llm_budget(now=day)
+            self.assertFalse(allowed)
+            self.assertEqual((used, cap), (2, 2))
+            # besoknya pulih
+            self.assertTrue(self.g.llm_budget(now=day + 86400)[0])
+
+    def test_answer_key_ignores_case_and_spacing(self):
+        a = self.g.answer_key("BTC/USDT", "1h", "Kenapa  sinyal NEUTRAL?")
+        b = self.g.answer_key("BTC/USDT", "1h", "kenapa sinyal neutral?")
+        c = self.g.answer_key("BTC/USDT", "4h", "kenapa sinyal neutral?")
+        self.assertEqual(a, b)
+        self.assertNotEqual(a, c)
+
+
+class TestAskEndpoint(unittest.TestCase):
+    """Cache, rate limit, dan batas harian LLM lewat jalur /api/ask."""
+
+    SNAP = {"symbol": "BTC/USDT", "timeframe": "1h", "last_candle_at": "2026-12-20T16:00:00Z",
+            "price": 46000.0, "decimals": 2, "change_24h_pct": -1.0,
+            "signal": {"bias": "NEUTRAL", "score": -5, "confidence": 70, "regime": "range",
+                       "entry": None, "stop": None, "tp1": None, "tp2": None,
+                       "levels": {"support": 45000.0, "resistance": 47000.0}, "reasons": [], "cautions": []}}
+
+    def setUp(self):
+        from terminal import api, askguard
+        self.api, self.g = api, askguard
+        askguard.reset()
+        self.env = mock.patch.dict(os.environ, {"ASK_RATE_LIMIT": "2", "ASK_LLM_DAILY_CAP": "1",
+                                                "ASK_CACHE_TTL": "300"}, clear=False)
+        self.env.start()
+        self.addCleanup(self.env.stop)
+
+    def call(self, question="harga berapa?", client="10.0.0.1", rule_only=False):
+        def fake_answer(q, snap, news, prefer_llm=True, providers=None):
+            engine = "llm" if (prefer_llm and not rule_only) else "rules"
+            return {"answer": "jawaban " + q, "engine": engine,
+                    "provider": "gemini", "model": "gen-flash", "intents": ["price"]}
+        with mock.patch.object(self.api.service, "get_snapshot", return_value=dict(self.SNAP)), \
+             mock.patch.object(self.api.service, "get_news", return_value=[]), \
+             mock.patch.object(self.api.analyst, "llm_providers", return_value=[{"name": "gemini"}]), \
+             mock.patch.object(self.api.analyst, "answer", side_effect=fake_answer) as fake:
+            status, payload = self.api.dispatch("/api/ask", {"q": [question]}, client=client)
+        return status, payload, fake
+
+    def test_llm_answer_is_cached(self):
+        status, first, fake = self.call("kenapa netral?")
+        self.assertEqual(status, 200)
+        self.assertEqual(first["engine"], "llm")
+        self.assertFalse(first.get("cached"))
+        status, second, fake2 = self.call("kenapa netral?")
+        self.assertEqual(status, 200)
+        self.assertTrue(second["cached"])
+        self.assertEqual(fake2.call_count, 0)   # LLM tidak dipanggil lagi
+
+    def test_cache_hit_skips_snapshot_fetch(self):
+        self.call("berapa harganya?")   # isi cache lewat jalur normal
+        with mock.patch.object(self.api.service, "get_snapshot",
+                               side_effect=AssertionError("snapshot tidak boleh diambil")), \
+             mock.patch.object(self.api.analyst, "answer",
+                               side_effect=AssertionError("LLM tidak boleh dipanggil")):
+            status, payload = self.api.dispatch("/api/ask", {"q": ["berapa harganya?"]}, client="10.0.0.9")
+        self.assertEqual(status, 200)
+        self.assertTrue(payload["cached"])
+
+    def test_rules_answer_is_not_cached(self):
+        with mock.patch.dict(os.environ, {"ASK_RATE_LIMIT": "10"}):
+            _, first, fake = self.call("harga berapa?", rule_only=True)
+            self.assertFalse(first.get("cached"))
+            _, second, fake2 = self.call("harga berapa?", rule_only=True)
+            self.assertFalse(second.get("cached"))
+            self.assertEqual(fake2.call_count, 1)
+
+    def test_rate_limit_returns_429(self):
+        self.call("tanya satu")
+        self.call("tanya dua")
+        status, payload, fake = self.call("tanya tiga")
+        self.assertEqual(status, 429)
+        self.assertIn("retry_after_s", payload)
+        self.assertEqual(fake.call_count, 0)
+        # klien lain tetap boleh
+        status, _, _ = self.call("tanya satu", client="10.0.0.2")
+        self.assertEqual(status, 200)
+
+    def test_daily_cap_switches_to_rules(self):
+        status, first, _ = self.call("pertanyaan pertama")
+        self.assertEqual(first["engine"], "llm")
+        status, second, fake = self.call("pertanyaan berbeda")
+        self.assertEqual(second["engine"], "rules")      # cap 1 sudah terpakai
+        self.assertIn("batas harian", second.get("llm_skipped", ""))
+        args, kwargs = fake.call_args
+        self.assertFalse(kwargs.get("prefer_llm", True))
 
 
 if __name__ == "__main__":

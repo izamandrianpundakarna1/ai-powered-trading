@@ -2,14 +2,23 @@
 
 Two engines:
   * rules (always available) - keyword routing over the computed snapshot
-  * llm   (optional)         - OpenAI-compatible endpoint configured through
-                               LLM_BASE_URL, LLM_API_KEY, LLM_MODEL; the model
+  * llm   (optional)         - a chain of OpenAI-compatible endpoints; the model
                                only sees the snapshot JSON, never live tools.
+
+The chain is configured with LLM_PROVIDERS="gemini,groq" plus per-provider
+variables (GEMINI_BASE_URL, GEMINI_API_KEY, GEMINI_MODEL, ...). The legacy
+single-provider trio LLM_BASE_URL/LLM_API_KEY/LLM_MODEL still works. Providers
+are tried in order; the first one that answers wins, and when all of them fail
+the caller gets the rules answer plus an llm_error summary.
 """
 
 import json
 import os
+import re
 import urllib.request
+
+DEFAULT_MAX_TOKENS = 600
+DEFAULT_TIMEOUT = 20
 
 
 def _fmt(v, decimals):
@@ -165,20 +174,55 @@ def answer_rules(question, snap, news_items):
 
 # ------------------------------------------------------------------ llm path
 
+def _int_env(name, default):
+    try:
+        return int(os.environ.get(name, default))
+    except (TypeError, ValueError):
+        return default
+
+
+def _read_provider(prefix, name):
+    """Build one provider config from PREFIX_BASE_URL / _API_KEY / _MODEL."""
+    base = (os.environ.get(prefix + "_BASE_URL") or "").strip().rstrip("/")
+    key = (os.environ.get(prefix + "_API_KEY") or "").strip()
+    model = (os.environ.get(prefix + "_MODEL") or "").strip()
+    if not (base and key and model):
+        return None
+    return {
+        "name": name,
+        "base_url": base,
+        "api_key": key,
+        "model": model,
+        "max_tokens": _int_env(prefix + "_MAX_TOKENS", _int_env("LLM_MAX_TOKENS", DEFAULT_MAX_TOKENS)),
+        "timeout": _int_env(prefix + "_TIMEOUT", _int_env("LLM_TIMEOUT", DEFAULT_TIMEOUT)),
+    }
+
+
+def llm_providers():
+    """Ordered provider chain; empty list means "run without an LLM"."""
+    raw = os.environ.get("LLM_PROVIDERS") or ""
+    names = [n.strip() for n in raw.replace(";", ",").split(",") if n.strip()]
+    if not names:
+        legacy = _read_provider("LLM", "llm")
+        return [legacy] if legacy else []
+    chain = []
+    for raw_name in names:
+        prefix = re.sub(r"[^A-Z0-9]+", "_", raw_name.upper()).strip("_")
+        if not prefix:
+            continue
+        provider = _read_provider(prefix, raw_name.lower())
+        if provider:
+            chain.append(provider)
+    return chain
+
+
 def llm_config():
-    base = os.environ.get("LLM_BASE_URL", "").rstrip("/")
-    key = os.environ.get("LLM_API_KEY", "")
-    model = os.environ.get("LLM_MODEL", "")
-    if base and key and model:
-        try:
-            max_tokens = int(os.environ.get("LLM_MAX_TOKENS", "1500"))
-        except ValueError:
-            max_tokens = 1500
-        return {"base_url": base, "api_key": key, "model": model, "max_tokens": max_tokens}
-    return None
+    """First provider of the chain (kept for callers that only need one)."""
+    chain = llm_providers()
+    return chain[0] if chain else None
 
 
-def answer_llm(question, snap, news_items, cfg, timeout=60):
+def answer_llm(question, snap, news_items, cfg, timeout=None):
     sig = snap.get("signal") or {}
     context = {
         "symbol": snap.get("symbol"),
@@ -205,7 +249,9 @@ def answer_llm(question, snap, news_items, cfg, timeout=60):
         "bukan jaminan, dan sebut risiko utamanya."
     )
     user = "DATA:\n" + json.dumps(context, ensure_ascii=False) + "\n\nPERTANYAAN: " + question
-    budget = int(cfg.get("max_tokens") or 1500)
+    budget = int(cfg.get("max_tokens") or DEFAULT_MAX_TOKENS)
+    if timeout is None:
+        timeout = int(cfg.get("timeout") or DEFAULT_TIMEOUT)
     for attempt in range(2):
         body = {
             "model": cfg["model"],
@@ -231,17 +277,30 @@ def answer_llm(question, snap, news_items, cfg, timeout=60):
     raise ValueError("model mengembalikan jawaban kosong setelah 2 percobaan")
 
 
-def answer(question, snap, news_items, prefer_llm=True):
+def _short_error(exc):
+    text = str(exc) or exc.__class__.__name__
+    return text if len(text) <= 160 else text[:157] + "..."
+
+
+def answer(question, snap, news_items, prefer_llm=True, providers=None):
     question = (question or "").strip()
     if not question:
         return {"answer": "Tulis pertanyaan dulu, misalnya: kenapa sinyalnya neutral?", "engine": "rules", "intents": []}
-    cfg = llm_config() if prefer_llm else None
-    if cfg:
+    if providers is None:
+        providers = llm_providers() if prefer_llm else []
+    errors = []
+    for cfg in providers:
         try:
             text = answer_llm(question, snap, news_items, cfg)
-            return {"answer": text, "engine": "llm", "model": cfg["model"], "intents": classify(question)}
-        except Exception as exc:
-            text, intents = answer_rules(question, snap, news_items)
-            return {"answer": text, "engine": "rules", "llm_error": str(exc), "intents": intents}
+            result = {"answer": text, "engine": "llm", "provider": cfg["name"], "model": cfg["model"],
+                      "intents": classify(question)}
+            if errors:
+                result["fallbacks"] = errors
+            return result
+        except Exception as exc:  # noqa: BLE001 - any provider failure moves to the next one
+            errors.append("%s: %s" % (cfg.get("name", "llm"), _short_error(exc)))
     text, intents = answer_rules(question, snap, news_items)
-    return {"answer": text, "engine": "rules", "intents": intents}
+    result = {"answer": text, "engine": "rules", "intents": intents}
+    if errors:
+        result["llm_error"] = "; ".join(errors)
+    return result

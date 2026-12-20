@@ -14,9 +14,17 @@ from terminal import api
 app = Flask(__name__)
 
 
+def _client_ip():
+    """Caller IP for /api/ask rate limiting; Vercel sets x-forwarded-for."""
+    forwarded = request.headers.get("x-forwarded-for", "")
+    if forwarded:
+        return forwarded.split(",")[0].strip()
+    return request.headers.get("x-real-ip") or request.remote_addr or "anon"
+
+
 @app.get("/api/<path:rest>")
 def api_get(rest):
-    status, payload = api.dispatch(request.path, request.args.to_dict(flat=False))
+    status, payload = api.dispatch(request.path, request.args.to_dict(flat=False), client=_client_ip())
     return Response(
         json.dumps(payload, ensure_ascii=False),
         status=status,

@@ -48,24 +48,48 @@ Variabel lingkungan opsional: `PORT` (default 8787), `HOST` (default 127.0.0.1).
   Confidence diturunkan bila volatilitas di atas 1.5x rata-rata.
 - **Tanya terminal**: kotak pertanyaan di UI (`/api/ask`) dengan dua mesin:
   - *rules* (selalu aktif): routing kata kunci ke snapshot yang sama.
-  - *llm* (opsional): endpoint OpenAI-compatible; model hanya menerima JSON snapshot, diminta
-    menjawab tanpa mengarang angka. Bila LLM gagal atau mengembalikan jawaban kosong, otomatis
-    jatuh ke mesin aturan.
+  - *llm* (opsional): rantai endpoint OpenAI-compatible; model hanya menerima JSON snapshot,
+    diminta menjawab tanpa mengarang angka. Provider dicoba berurutan (mis. Gemini lalu Groq),
+    provider yang error/kena 429 dilewati, dan bila semuanya gagal jatuh ke mesin aturan.
+  - Penjaga untuk pemakaian publik: batas pertanyaan per IP per menit, batas harian panggilan LLM,
+    dan cache jawaban LLM (lihat bagian Konfigurasi).
 - **News**: Google News RSS per topik + Cointelegraph RSS untuk BTC.
 - **MCP server** (`python -m terminal.mcp_server`): stdio JSON-RPC untuk Claude/ChatGPT.
   Tool: `market_snapshot`, `analyze`, `latest_news`, `ask_terminal`.
 
 ## Konfigurasi LLM (opsional)
 
+Rantai provider — urutan di `LLM_PROVIDERS` menentukan prioritas:
+
 ```bash
-export LLM_BASE_URL=https://api.example.com/v1
-export LLM_API_KEY=...
-export LLM_MODEL=nama-model
-export LLM_MAX_TOKENS=1500   # model reasoning bisa butuh budget lebih besar
+export LLM_PROVIDERS="gemini,groq"
+export GEMINI_BASE_URL=https://generativelanguage.googleapis.com/v1beta/openai
+export GEMINI_API_KEY=...
+export GEMINI_MODEL=gemini-3.8-flash
+export GROQ_BASE_URL=https://api.groq.com/openai/v1
+export GROQ_API_KEY=...
+export GROQ_MODEL=openai/gpt-oss-120b
 python local_server.py
 ```
 
-Tanpa variabel itu, terminal tetap jalan penuh dengan mesin aturan.
+- Nama provider bebas; prefix env diturunkan dari namanya (`groq` -> `GROQ_BASE_URL`,
+  `GROQ_API_KEY`, `GROQ_MODEL`, opsional `GROQ_MAX_TOKENS` dan `GROQ_TIMEOUT`).
+- Hanya provider yang ketiga variabelnya lengkap yang masuk rantai; sisanya dilewati.
+- Cara lama dengan satu provider tetap jalan: `LLM_BASE_URL` / `LLM_API_KEY` / `LLM_MODEL`.
+- Default `max_tokens` 600 (cukup untuk jawaban 5 kalimat, hemat kuota gratis) dan timeout 20 detik
+  per provider; keduanya bisa dinaikkan lewat `*_MAX_TOKENS` / `*_TIMEOUT`.
+
+Penjaga `/api/ask` supaya aman dipakai publik:
+
+| Variabel | Default | Arti |
+| --- | --- | --- |
+| `ASK_RATE_LIMIT` | 20 | pertanyaan per menit per IP (`0` = mati) |
+| `ASK_LLM_DAILY_CAP` | 80 | maksimum panggilan LLM per hari UTC; lewat batas ini `/api/ask` menjawab dengan mesin aturan (`0` = tanpa batas) |
+| `ASK_CACHE_TTL` | 300 | detik; hanya jawaban LLM yang di-cache, mesin aturan selalu dihitung ulang agar angka tetap segar |
+
+Batas ini disimpan di memori proses, jadi pada Vercel sifatnya per instance — cukup untuk meredam
+penyalahgunaan, bukan kuota global yang keras. Tanpa variabel LLM, terminal tetap jalan penuh
+dengan mesin aturan.
 
 ## MCP untuk Claude Desktop / klien lain
 
@@ -100,10 +124,12 @@ Contoh pemakaian: minta klien memanggil `analyze` untuk `EUR/USD` timeframe `4h`
 python -m unittest discover -s tests -v
 ```
 
-33 tes, semuanya tanpa jaringan: indikator, order flow, aturan sinyal (tren naik/turun/flat,
+48 tes, semuanya tanpa jaringan: indikator, order flow, aturan sinyal (tren naik/turun/flat,
 pengaruh volatilitas), parser RSS, routing pertanyaan, resample candle Yahoo, konsistensi registry
-28 pair, derivasi kurs ECB untuk semua pair forex, plus routing `/api/*` dan entrypoint Vercel.
-Dua tes entrypoint otomatis di-skip kalau `flask` belum terpasang (`pip install -r requirements.txt`).
+28 pair, derivasi kurs ECB untuk semua pair forex, routing `/api/*`, entrypoint Vercel, plus rantai
+provider (urutan, skip, fallback, semua gagal) dan penjaga `/api/ask` (rate limit, batas harian,
+cache). Dua tes entrypoint otomatis di-skip kalau `flask` belum terpasang
+(`pip install -r requirements.txt`).
 
 ## Struktur
 
@@ -118,7 +144,8 @@ terminal/
   indicators.py            SMA/EMA/RSI/MACD/Bollinger/ATR/VWAP/swing
   orderflow.py             book imbalance + taker delta
   signals.py               mesin skor deterministik
-  analyst.py               tanya-jawab (rules + LLM opsional)
+  analyst.py               tanya-jawab (rules + rantai provider LLM)
+  askguard.py              rate limit per IP, batas harian LLM, kunci cache jawaban
   service.py               orkestrasi snapshot, quotes, cache TTL
   mcp_server.py            MCP stdio server
 public/                    index.html, style.css, app.js (vanilla, tanpa CDN)
@@ -137,8 +164,12 @@ Repo ini jalan di Vercel sebagai situs statis + satu Vercel Function Python:
 - `wsgi.py` adalah aplikasi Flask (`app`) dan berisi satu route `/api/<path:rest>` yang meneruskan
   request ke `terminal.api.dispatch` — router yang sama dengan `local_server.py`, jadi tidak ada
   logika API yang diduplikasi. Runtime Python dideteksi Vercel dari `flask` di `requirements.txt`.
-- Tanpa env LLM, `/api/ask` otomatis memakai mesin aturan (LLM hanya aktif kalau
-  `LLM_BASE_URL`/`LLM_API_KEY`/`LLM_MODEL` diset di Environment Variables Vercel).
+- Tanpa env LLM, `/api/ask` otomatis memakai mesin aturan. Untuk mengaktifkan narasi model, isi
+  `LLM_PROVIDERS` + variabel per provider (atau trio `LLM_*` lama) di Environment Variables Vercel,
+  plus `ASK_RATE_LIMIT`/`ASK_LLM_DAILY_CAP` sesuai kuota provider gratis yang dipakai.
+- Penjaga `/api/ask` menyimpan state di memori function, jadi batasnya berlaku per instance yang
+  sedang hidup — bukan kuota global. Untuk pemakaian publik yang ramai, tambahkan rate limit di
+  edge (mis. Vercel Firewall) atau pindahkan counter ke KV/Redis.
 - Cache TTL berjalan per instance function (tidak ada state global yang dibagi).
 - `local_server.py` tidak dipakai di Vercel; dia tetap jalur utama untuk pemakaian lokal karena
   hanya butuh stdlib.

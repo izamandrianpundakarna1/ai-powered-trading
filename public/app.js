@@ -965,11 +965,19 @@
         box.className = "answer";
         clear(box);
         box.appendChild(document.createTextNode(out.data.answer));
-        var note = out.data.engine === "llm"
-          ? "dijawab model " + (out.data.model || "LLM") + " · data dari snapshot"
-          : "mesin aturan (tanpa LLM" + (out.data.llm_error ? ", LLM gagal: " + out.data.llm_error.slice(0, 60) : "") + ")";
+        var note;
+        if (out.data.engine === "llm") {
+          note = "dijawab " + (out.data.provider ? out.data.provider + " / " : "") + (out.data.model || "LLM") +
+            " · data dari snapshot" + (out.data.cached ? " · jawaban cache" : "");
+        } else {
+          note = "mesin aturan (tanpa LLM" +
+            (out.data.llm_skipped ? ", " + out.data.llm_skipped : "") +
+            (out.data.llm_error ? ", LLM gagal: " + out.data.llm_error.slice(0, 80) : "") + ")";
+        }
         box.appendChild(el("span", { class: "engine", text: note }));
-        $("askEngine").textContent = out.data.engine === "llm" ? "engine: llm" : "engine: rules";
+        $("askEngine").textContent = out.data.engine === "llm"
+          ? "engine: llm" + (out.data.provider ? " · " + out.data.provider : "")
+          : "engine: rules";
       })
       .catch(function (err) {
         box.className = "answer";

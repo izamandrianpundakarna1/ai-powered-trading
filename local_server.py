@@ -76,7 +76,7 @@ class Handler(BaseHTTPRequestHandler):
         parsed = urllib.parse.urlparse(self.path)
         if parsed.path.startswith("/api/"):
             query = urllib.parse.parse_qs(parsed.query)
-            status, payload = api.dispatch(parsed.path, query)
+            status, payload = api.dispatch(parsed.path, query, client=self.client_address[0])
             return self._json(payload, status)
         return self._static(parsed.path)
 
@@ -85,8 +85,11 @@ def main():
     host = os.environ.get("HOST", "127.0.0.1")
     port = int(os.environ.get("PORT", "8787"))
     httpd = ThreadingHTTPServer((host, port), Handler)
+    chain = analyst.llm_providers()
     print("AI Trading Terminal -> http://%s:%d" % (host, port))
-    print("LLM narration: %s" % ("aktif (%s)" % analyst.llm_config()["model"] if analyst.llm_config() else "nonaktif (pakai mesin aturan)"))
+    print("LLM narration: %s" % (
+        "rantai " + " -> ".join("%s (%s)" % (p["name"], p["model"]) for p in chain) if chain
+        else "nonaktif (pakai mesin aturan)"))
     try:
         httpd.serve_forever()
     except KeyboardInterrupt:
