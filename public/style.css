@@ -418,7 +418,8 @@ main { padding: 14px 18px 22px; max-width: 1580px; margin: 0 auto; }
 }
 .lg-ema20 { color: var(--accent); }
 .lg-ema50 { color: var(--chart-ema50); }
-.lg-bb { color: var(--chart-bb-line); }
+.lg-bb { color: var(--chart-axis); }
+.lg-bb::before { background: var(--chart-bb-line); }
 .lg-vwap { color: var(--chart-vwap); }
 
 /* ----------------------------------------------------------- signal panel */
