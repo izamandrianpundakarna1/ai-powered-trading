@@ -329,7 +329,7 @@
       ? snap.timeframe.toUpperCase() + " · candle " + fmtTime(snap.last_candle_at)
       : "";
     $("chartMeta").textContent = snap.timeframe
-      ? snap.source + " · " + snap.structure.bars + " bar · " + (snap.kind === "crypto" ? "order flow aktif" : "tanpa order book")
+      ? snap.source + " · " + snap.structure.bars + " bar · " + (snap.kind === "crypto" ? "order flow aktif" : "candle only")
       : snap.source;
 
     renderSignal(snap);
