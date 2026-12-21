@@ -53,6 +53,11 @@ Variabel lingkungan opsional: `PORT` (default 8787), `HOST` (default 127.0.0.1).
     provider yang error/kena 429 dilewati, dan bila semuanya gagal jatuh ke mesin aturan.
   - Penjaga untuk pemakaian publik: batas pertanyaan per IP per menit, batas harian panggilan LLM,
     dan cache jawaban LLM (lihat bagian Konfigurasi).
+- **CoinMarketCap (enrichment BTC)**: market cap, volume 24 jam, dominasi, peringkat, suplai
+  beredar dari endpoint publik `api.coinmarketcap.com/data-api/v3/cryptocurrency/detail?slug=bitcoin`
+  (tanpa API key, sama seperti yang dipakai halaman koinnya; cache 5 menit). Tampil di panel
+  Struktur harga dan ikut dijawab "Tanya terminal". Kalau endpoint gagal, blok `cmc` bernilai null
+  dan terminal tetap jalan. Quote BTC di watchlist jatuh ke CoinMarketCap bila ticker Binance gagal.
 - **News**: Google News RSS per topik + Cointelegraph RSS untuk BTC.
 - **MCP server** (`python -m terminal.mcp_server`): stdio JSON-RPC untuk Claude/ChatGPT.
   Tool: `market_snapshot`, `analyze`, `latest_news`, `ask_terminal`.
@@ -144,6 +149,9 @@ Contoh pemakaian: minta klien memanggil `analyze` untuk `EUR/USD` timeframe `4h`
   (Frankfurter) tanpa sinyal, dengan pesan di banner.
 - Data Binance diambil dari `data-api.binance.vision` (mirror publik) karena `api.binance.com`
   bisa diblokir jaringan setempat.
+- CoinMarketCap dipakai lewat endpoint data-api milik halamannya (tanpa key, tidak resmi terdokumentasi).
+  Bisa berubah sewaktu-waktu; karena itu hanya enrichment tampilan, dan kegagalannya tidak memengaruhi
+  candle, sinyal, atau quote utama.
 - Sinyal adalah olahan statistik, bukan nasihat keuangan. Tidak ada eksekusi order.
 
 ## Tes
@@ -152,7 +160,7 @@ Contoh pemakaian: minta klien memanggil `analyze` untuk `EUR/USD` timeframe `4h`
 python -m unittest discover -s tests -v
 ```
 
-52 tes, semuanya tanpa jaringan: indikator, order flow, aturan sinyal (tren naik/turun/flat,
+59 tes, semuanya tanpa jaringan: indikator, order flow, aturan sinyal (tren naik/turun/flat,
 pengaruh volatilitas), parser RSS, routing pertanyaan, resample candle Yahoo, konsistensi registry
 28 pair, derivasi kurs ECB untuk semua pair forex, routing `/api/*`, entrypoint Vercel, plus rantai
 provider (urutan, skip, fallback, semua gagal), penjaga `/api/ask` (rate limit, batas harian,
@@ -169,7 +177,7 @@ terminal/
   config.py                registry simbol (termasuk grup) & timeframe
   dotenv.py                loader .env (stdlib; environment asli menang)
   api.py                   router JSON API, dipakai local_server.py dan wsgi.py
-  providers/               binance.py, yahoo.py, frankfurter.py, news.py
+  providers/               binance.py, yahoo.py, frankfurter.py, coinmarketcap.py, news.py
   indicators.py            SMA/EMA/RSI/MACD/Bollinger/ATR/VWAP/swing
   orderflow.py             book imbalance + taker delta
   signals.py               mesin skor deterministik

@@ -9,8 +9,10 @@ from unittest import mock
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
-from terminal import analyst, dotenv, indicators, orderflow, signals  # noqa: E402
+from terminal import analyst, dotenv, indicators, orderflow, service, signals  # noqa: E402
 from terminal.providers import news as news_provider  # noqa: E402
+from terminal.providers import ProviderError  # noqa: E402
+from terminal.providers import coinmarketcap as cmc  # noqa: E402
 from terminal.providers import yahoo  # noqa: E402
 
 
@@ -599,6 +601,60 @@ class TestDotenv(unittest.TestCase):
                 os.environ.pop(k, None)
                 if saved[k] is not None:
                     os.environ[k] = saved[k]
+
+
+class TestCoinMarketCap(unittest.TestCase):
+    """Enrichment CoinMarketCap: parser tahan data kosong, forex tidak dapat apa-apa."""
+
+    RAW = {"data": {"slug": "bitcoin", "statistics": {
+        "price": 46000.5, "priceChangePercentage1h": 0.1, "priceChangePercentage24h": -1.2,
+        "priceChangePercentage7d": 3.4, "marketCap": 9.2e11, "volume24h": 1.7e10,
+        "marketCapDominance": 54.1, "rank": 1, "circulatingSupply": 20119925.0,
+        "maxSupply": 21000000.0, "high24h": 47000.0, "low24h": 45000.0}}}
+
+    def test_parse_reads_statistics(self):
+        out = cmc.parse(self.RAW)
+        self.assertEqual(out["slug"], "bitcoin")
+        self.assertEqual(out["price"], 46000.5)
+        self.assertEqual(out["change_24h_pct"], -1.2)
+        self.assertEqual(out["market_cap"], 9.2e11)
+        self.assertEqual(out["rank"], 1)
+        self.assertEqual(out["dominance_pct"], 54.1)
+
+    def test_parse_empty_payload_gives_none_not_crash(self):
+        out = cmc.parse({})
+        self.assertIsNone(out["price"])
+        self.assertIsNone(out["market_cap"])
+        self.assertIsNone(out["rank"])
+
+    def test_stats_without_price_is_a_provider_error(self):
+        with mock.patch.object(cmc, "http_json", return_value={"data": {"statistics": {}}}):
+            with self.assertRaises(ProviderError):
+                cmc.stats("BTC/USDT")
+
+    def test_forex_has_no_cmc_block(self):
+        self.assertIsNone(cmc.slug_for("EUR/USD"))
+        with self.assertRaises(ProviderError):
+            cmc.stats("EUR/USD")
+        self.assertIsNone(service.get_cmc("EUR/USD"))
+
+    def test_failing_endpoint_does_not_break_snapshot_enrichment(self):
+        with mock.patch.object(cmc, "http_json", side_effect=ProviderError("koneksi ditolak")):
+            self.assertIsNone(service.get_cmc("BTC/USDT"))
+
+    def test_rules_answer_for_market_cap(self):
+        snap = {"symbol": "BTC/USDT", "price": 46000.0, "decimals": 2,
+                "cmc": cmc.parse(self.RAW)}
+        text, intents = analyst.answer_rules("berapa market cap BTC sekarang?", snap, [])
+        self.assertIn("marketcap", intents)
+        self.assertIn("CoinMarketCap", text)
+        self.assertIn("peringkat #1", text)
+        self.assertIn("dominasi 54.10%", text)
+
+    def test_rules_answer_for_forex_says_cmc_not_available(self):
+        snap = {"symbol": "EUR/USD", "price": 1.07, "decimals": 5, "cmc": None}
+        text, _ = analyst.answer_rules("berapa kapitalisasi EUR/USD?", snap, [])
+        self.assertIn("tidak tersedia", text)
 
 
 if __name__ == "__main__":

@@ -489,6 +489,8 @@
     var body = $("structBody");
     clear(body);
     var st = snap.structure || {};
+    var cmc = snap.cmc;
+    $("structMeta").textContent = cmc ? "20 bar · CoinMarketCap" : "20 bar terakhir";
     if (!snap.timeframe || st.swing_high === null || st.swing_high === undefined) {
       body.appendChild(el("div", { class: "empty-state", text: "Struktur tidak dihitung untuk data ini." }));
       return;
@@ -502,6 +504,11 @@
       ["Harga sekarang", fmtNum(snap.price, d), ""],
       ["Volume bar terakhir", snap.volume > 0 ? fmtCompact(snap.volume, 2) : "tidak tersedia", ""]
     ];
+    if (cmc) {
+      rows.push(["Market cap", "$" + fmtCompact(cmc.market_cap, 2), cmc.rank ? "peringkat #" + cmc.rank : ""]);
+      rows.push(["Volume 24j (CMC)", "$" + fmtCompact(cmc.volume_24h, 2),
+        cmc.dominance_pct !== null && cmc.dominance_pct !== undefined ? "dominasi " + Number(cmc.dominance_pct).toFixed(1) + "%" : ""]);
+    }
     rows.forEach(function (r) {
       body.appendChild(el("div", { class: "struct-row" }, [
         el("span", { text: r[0] }),

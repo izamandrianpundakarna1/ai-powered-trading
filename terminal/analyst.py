@@ -109,6 +109,24 @@ def _orderflow(snap):
                 taker["large_buy"], taker["large_sell"]))
 
 
+def _marketcap(snap):
+    cmc = snap.get("cmc")
+    if not cmc:
+        return ("Market cap %s tidak tersedia: CoinMarketCap hanya dipakai untuk koin "
+                "(BTC/USDT), bukan pasangan forex." % snap["symbol"])
+    sup = ""
+    if cmc.get("circulating_supply") is not None:
+        sup = " Suplai beredar %s" % "{:,.0f}".format(cmc["circulating_supply"])
+        if cmc.get("max_supply"):
+            sup += " dari maksimum %s" % "{:,.0f}".format(cmc["max_supply"])
+        sup += "."
+    return ("CoinMarketCap: market cap $%s (peringkat #%s, dominasi %.2f%%), volume 24 jam $%s; "
+            "perubahan 7 hari %s.%s" % (
+                "{:,.0f}".format(cmc.get("market_cap") or 0), cmc.get("rank") or "n/a",
+                cmc.get("dominance_pct") or 0.0, "{:,.0f}".format(cmc.get("volume_24h") or 0),
+                _pct(cmc.get("change_7d_pct")), sup))
+
+
 def _news(news_items):
     if not news_items:
         return "Belum ada headline yang berhasil diambil untuk topik ini."
@@ -138,6 +156,8 @@ INTENTS = [
     ("levels", ["level", "support", "resistance", "swing"]),
     ("orderflow", ["orderflow", "order flow", "order book", "orderbook", "imbalance", "taker", "whale", "bandar"]),
     ("news", ["berita", "news", "headline", "kabar"]),
+    ("marketcap", ["market cap", "marketcap", "kapitalisasi", "dominasi", "dominance",
+                   "peringkat", "rank", "supply", "sirkulasi", "coinmarketcap", "cmc"]),
     ("price", ["harga", "price", "berapa"]),
 ]
 
@@ -162,6 +182,7 @@ def answer_rules(question, snap, news_items):
         "levels": lambda: _levels(snap),
         "orderflow": lambda: _orderflow(snap),
         "news": lambda: _news(news_items),
+        "marketcap": lambda: _marketcap(snap),
         "price": lambda: "Harga %s: %s, perubahan 24 jam %s, candle terakhir %s." % (
             snap["symbol"], _fmt(snap["price"], snap.get("decimals", 2)),
             _pct(snap.get("change_24h_pct")), snap.get("last_candle_at") or "n/a"),
@@ -234,6 +255,7 @@ def answer_llm(question, snap, news_items, cfg, timeout=None):
         "indicators": snap.get("indicators"),
         "structure": snap.get("structure"),
         "orderflow": snap.get("orderflow"),
+        "cmc": snap.get("cmc"),
         "signal": {
             "bias": sig.get("bias"), "score": sig.get("score"), "confidence": sig.get("confidence"),
             "entry": sig.get("entry"), "stop": sig.get("stop"), "tp1": sig.get("tp1"), "tp2": sig.get("tp2"),

@@ -14,6 +14,7 @@ Istilah proyek yang dipakai di kode, UI, dan percakapan. Satu istilah, satu arti
 - **Alasan** — Rincian per faktor (dampak dan teks penjelasan) yang ditampilkan di panel sinyal.
 - **Catatan risiko** — Peringatan yang menempel pada sinyal, mis. volatilitas di atas normal atau order flow tidak tersedia.
 - **Order flow** — Bacaan aktivitas transaksi terkini Bitcoin dari bursa (order book dan taker flow). Untuk forex: tidak tersedia.
+- **Market cap (CMC)** — Enrichment CoinMarketCap untuk BTC: kapitalisasi pasar, volume 24 jam, dominasi, peringkat, suplai. Bukan input sinyal; hanya tampilan dan bahan jawaban.
 - **Mesin aturan** — Penjawab fitur "Tanya terminal" tanpa model bahasa: kata kunci diarahkan ke isi snapshot.
 - **Mesin LLM** — Penjawab opsional yang menulis jawaban dari snapshot lewat model bahasa. Bila gagal, selalu jatuh ke mesin aturan.
 - **Tema** — Pasangan warna permukaan dan teks terminal: gelap atau terang.

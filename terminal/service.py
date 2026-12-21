@@ -7,7 +7,7 @@ from concurrent.futures import ThreadPoolExecutor
 
 from . import cache, indicators, orderflow, signals
 from .config import CANDLE_WINDOW, SYMBOLS, TIMEFRAMES, DISCLAIMER
-from .providers import ProviderError, binance, frankfurter, news, yahoo
+from .providers import ProviderError, binance, coinmarketcap, frankfurter, news, yahoo
 
 CANDLE_TTL = 12
 SNAPSHOT_TTL = 8
@@ -15,6 +15,7 @@ FLOW_TTL = 8
 NEWS_TTL = 300
 TICKER_TTL = 15
 QUOTE_TTL = 60
+CMC_TTL = 300
 
 
 def iso(ts):
@@ -73,6 +74,21 @@ def get_orderflow(sym):
         return cache.get_or_set("flow:%s" % sym.key, FLOW_TTL, lambda: _fetch_flow(sym))
     except ProviderError:
         return None
+
+
+def get_cmc(symbol_key):
+    """CoinMarketCap enrichment (market cap, dominance, rank); None when unavailable."""
+    if coinmarketcap.slug_for(symbol_key) is None:
+        return None
+
+    def load():
+        try:
+            return coinmarketcap.stats(symbol_key)
+        except ProviderError as exc:
+            return {"error": str(exc)}
+
+    data = cache.get_or_set("cmc:%s" % symbol_key, CMC_TTL, load)
+    return None if not data or data.get("error") else data
 
 
 def get_news(symbol_key):
@@ -184,6 +200,7 @@ def _fallback_fx_quote(sym):
         "change_24h_pct": None, "volume": None,
         "candles": [], "series": {},
         "indicators": {}, "structure": {}, "orderflow": None, "signal": None,
+        "cmc": None,
         "disclaimer": DISCLAIMER,
     }
 
@@ -275,6 +292,7 @@ def _compute_snapshot(symbol_key, tf_key):
             "bars": len(candles),
         },
         "orderflow": flow,
+        "cmc": get_cmc(sym.key),
         "signal": signal,
         "disclaimer": DISCLAIMER,
         "generated_at": iso(time.time()),
@@ -304,9 +322,16 @@ def get_snapshot(symbol_key, tf_key):
 def _quote_one(sym):
     """Last price and 24h change for the watchlist. Cheap on purpose."""
     if sym.kind == "crypto":
-        t = binance.ticker24(sym.binance_symbol)
-        return {"key": sym.key, "price": t["last"], "change_24h_pct": t["change_pct"],
-                "source": "binance spot"}
+        try:
+            t = binance.ticker24(sym.binance_symbol)
+            return {"key": sym.key, "price": t["last"], "change_24h_pct": t["change_pct"],
+                    "source": "binance spot"}
+        except ProviderError:
+            cmc = get_cmc(sym.key)
+            if cmc and cmc.get("price") is not None:
+                return {"key": sym.key, "price": cmc["price"], "change_24h_pct": cmc["change_24h_pct"],
+                        "source": "coinmarketcap"}
+            raise
     rows, _ = yahoo.candles(sym.yahoo_symbol, "1h", "5d", None, 200)
     last = rows[-1]
     price = last["c"]
