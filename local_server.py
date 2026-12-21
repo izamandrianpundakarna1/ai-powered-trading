@@ -18,7 +18,9 @@ ROOT = os.path.dirname(os.path.abspath(__file__))
 if ROOT not in sys.path:
     sys.path.insert(0, ROOT)
 
-from terminal import analyst, api  # noqa: E402
+from terminal import analyst, api, dotenv  # noqa: E402
+
+dotenv.load()  # .env is optional; real environment variables win
 
 WEB_DIR = os.path.join(ROOT, "public")
 CONTENT_TYPES = {
@@ -86,10 +88,10 @@ def main():
     port = int(os.environ.get("PORT", "8787"))
     httpd = ThreadingHTTPServer((host, port), Handler)
     chain = analyst.llm_providers()
-    print("AI Trading Terminal -> http://%s:%d" % (host, port))
+    print("AI Trading Terminal -> http://%s:%d" % (host, port), flush=True)
     print("LLM narration: %s" % (
         "rantai " + " -> ".join("%s (%s)" % (p["name"], p["model"]) for p in chain) if chain
-        else "nonaktif (pakai mesin aturan)"))
+        else "nonaktif (pakai mesin aturan)"), flush=True)
     try:
         httpd.serve_forever()
     except KeyboardInterrupt:

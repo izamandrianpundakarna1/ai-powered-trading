@@ -3,12 +3,13 @@
 import math
 import os
 import sys
+import tempfile
 import unittest
 from unittest import mock
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
-from terminal import analyst, indicators, orderflow, signals  # noqa: E402
+from terminal import analyst, dotenv, indicators, orderflow, signals  # noqa: E402
 from terminal.providers import news as news_provider  # noqa: E402
 from terminal.providers import yahoo  # noqa: E402
 
@@ -544,5 +545,62 @@ class TestAskEndpoint(unittest.TestCase):
         self.assertFalse(kwargs.get("prefer_llm", True))
 
 
+class TestDotenv(unittest.TestCase):
+    """.env harus benar-benar dibaca, tanpa menimpa environment asli."""
+
+    def write(self, text):
+        fd, path = tempfile.mkstemp(suffix=".env")
+        os.close(fd)
+        with open(path, "w", encoding="utf-8") as fh:
+            fh.write(text)
+        self.addCleanup(os.unlink, path)
+        return path
+
+    def test_parse_handles_comments_quotes_and_export(self):
+        pairs = dotenv.parse(
+            "\ufeff# komentar\r\n"
+            "PORT=8787\r\n"
+            "export GROQ_API_KEY=abc123\r\n"
+            "GROQ_MODEL=\"openai/gpt-oss-120b\"\r\n"
+            "TAIL=value # catatan\r\n"
+            "LEWATI\r\n"
+            "\r\n"
+        )
+        self.assertEqual(pairs, {"PORT": "8787", "GROQ_API_KEY": "abc123",
+                                 "GROQ_MODEL": "openai/gpt-oss-120b", "TAIL": "value"})
+
+    def test_load_sets_missing_vars_only(self):
+        path = self.write("AITL_NEW=dari-file\nAITL_EXISTING=dari-file\n")
+        with mock.patch.dict(os.environ, {"AITL_EXISTING": "dari-shell"}, clear=False):
+            os.environ.pop("AITL_NEW", None)
+            applied = dotenv.load(path)
+            self.assertEqual(os.environ["AITL_NEW"], "dari-file")
+            self.assertEqual(os.environ["AITL_EXISTING"], "dari-shell")
+            self.assertEqual(applied, ["AITL_NEW"])
+            os.environ.pop("AITL_NEW", None)
+
+    def test_missing_file_is_not_an_error(self):
+        self.assertEqual(dotenv.load(os.path.join(tempfile.gettempdir(), "tidak-ada-aitl.env")), [])
+
+    def test_env_file_turns_the_llm_chain_on(self):
+        path = self.write(
+            "LLM_PROVIDERS=gemini,groq\n"
+            "GEMINI_BASE_URL=https://gen.test/v1\nGEMINI_API_KEY=k1\nGEMINI_MODEL=gen-flash\n"
+            "GROQ_BASE_URL=https://groq.test/openai/v1\nGROQ_API_KEY=k2\nGROQ_MODEL=gpt-oss-120b\n"
+        )
+        keys = ("LLM_PROVIDERS", "GEMINI_BASE_URL", "GEMINI_API_KEY", "GEMINI_MODEL",
+                "GROQ_BASE_URL", "GROQ_API_KEY", "GROQ_MODEL")
+        saved = {k: os.environ.pop(k, None) for k in keys}
+        try:
+            dotenv.load(path)
+            self.assertEqual([p["name"] for p in analyst.llm_providers()], ["gemini", "groq"])
+        finally:
+            for k in keys:
+                os.environ.pop(k, None)
+                if saved[k] is not None:
+                    os.environ[k] = saved[k]
+
+
 if __name__ == "__main__":
     unittest.main()
+

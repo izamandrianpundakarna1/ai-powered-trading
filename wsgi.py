@@ -9,7 +9,9 @@ import json
 
 from flask import Flask, Response, request
 
-from terminal import api
+from terminal import api, dotenv
+
+dotenv.load()  # no-op on Vercel (no .env in the bundle); env vars come from the dashboard
 
 app = Flask(__name__)
 

@@ -8,8 +8,10 @@ import json
 import sys
 import traceback
 
-from . import analyst, service
+from . import analyst, dotenv, service
 from .config import SYMBOLS, TIMEFRAMES
+
+dotenv.load()  # stdio server started by a client may have no shell env; .env fills the LLM chain
 
 PROTOCOL_VERSION = "2024-11-05"
 SERVER_INFO = {"name": "ai-trading-terminal", "version": "0.1.0"}

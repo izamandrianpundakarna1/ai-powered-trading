@@ -59,25 +59,44 @@ Variabel lingkungan opsional: `PORT` (default 8787), `HOST` (default 127.0.0.1).
 
 ## Konfigurasi LLM (opsional)
 
+Cara tercepat: salin `.env.example` menjadi `.env`, isi provider, lalu jalankan server.
+`terminal/dotenv.py` membaca `.env` sendiri (stdlib, tanpa dependensi) — dulu file itu
+dibuat tetapi tidak pernah dibaca, sehingga rantai provider selalu kosong. Environment asli
+menang atas `.env`, jadi pengaturan Vercel tidak bisa tertimpa file lokal.
+
 Rantai provider — urutan di `LLM_PROVIDERS` menentukan prioritas:
 
 ```bash
-export LLM_PROVIDERS="gemini,groq"
-export GEMINI_BASE_URL=https://generativelanguage.googleapis.com/v1beta/openai
-export GEMINI_API_KEY=...
-export GEMINI_MODEL=gemini-3.8-flash
-export GROQ_BASE_URL=https://api.groq.com/openai/v1
-export GROQ_API_KEY=...
-export GROQ_MODEL=openai/gpt-oss-120b
-python local_server.py
+# contoh isi .env (atau export di shell, sama saja)
+LLM_PROVIDERS=aivokey
+AIVOKEY_BASE_URL=https://api.aivokey.dev/v1
+AIVOKEY_API_KEY=...
+AIVOKEY_MODEL=deepseek-v4.1-flash
+AIVOKEY_MAX_TOKENS=1500
+AIVOKEY_TIMEOUT=60
+```
+
+Provider gaya umum (Gemini, Groq) memakai pola yang sama:
+
+```bash
+LLM_PROVIDERS="gemini,groq"
+GEMINI_BASE_URL=https://generativelanguage.googleapis.com/v1beta/openai
+GEMINI_API_KEY=...
+GEMINI_MODEL=gemini-3.8-flash
+GROQ_BASE_URL=https://api.groq.com/openai/v1
+GROQ_API_KEY=...
+GROQ_MODEL=openai/gpt-oss-120b
 ```
 
 - Nama provider bebas; prefix env diturunkan dari namanya (`groq` -> `GROQ_BASE_URL`,
   `GROQ_API_KEY`, `GROQ_MODEL`, opsional `GROQ_MAX_TOKENS` dan `GROQ_TIMEOUT`).
 - Hanya provider yang ketiga variabelnya lengkap yang masuk rantai; sisanya dilewati.
 - Cara lama dengan satu provider tetap jalan: `LLM_BASE_URL` / `LLM_API_KEY` / `LLM_MODEL`.
-- Default `max_tokens` 600 (cukup untuk jawaban 5 kalimat, hemat kuota gratis) dan timeout 20 detik
-  per provider; keduanya bisa dinaikkan lewat `*_MAX_TOKENS` / `*_TIMEOUT`.
+- Default `max_tokens` 600 dan timeout 20 detik per provider. Untuk model reasoning
+  (`deepseek-v4.1-flash`, misalnya) token penalaran ikut memakan budget dan sering
+  menghabiskan seluruh jatah, jadi pakai `MAX_TOKENS` ~1500 dan `TIMEOUT` 45-60 detik.
+  Bila `content` tetap kosong, kode otomatis mengulang sekali dengan budget dua kali lipat.
+- MCP server stdio juga memuat `.env`, jadi klien (Claude Desktop) tidak perlu mengirim env.
 
 Penjaga `/api/ask` supaya aman dipakai publik:
 
@@ -124,11 +143,11 @@ Contoh pemakaian: minta klien memanggil `analyze` untuk `EUR/USD` timeframe `4h`
 python -m unittest discover -s tests -v
 ```
 
-48 tes, semuanya tanpa jaringan: indikator, order flow, aturan sinyal (tren naik/turun/flat,
+52 tes, semuanya tanpa jaringan: indikator, order flow, aturan sinyal (tren naik/turun/flat,
 pengaruh volatilitas), parser RSS, routing pertanyaan, resample candle Yahoo, konsistensi registry
 28 pair, derivasi kurs ECB untuk semua pair forex, routing `/api/*`, entrypoint Vercel, plus rantai
-provider (urutan, skip, fallback, semua gagal) dan penjaga `/api/ask` (rate limit, batas harian,
-cache). Dua tes entrypoint otomatis di-skip kalau `flask` belum terpasang
+provider (urutan, skip, fallback, semua gagal), penjaga `/api/ask` (rate limit, batas harian,
+cache), dan loader `.env` (komentar/kutip/`export`, tidak menimpa env asli, file hilang tidak error). Dua tes entrypoint otomatis di-skip kalau `flask` belum terpasang
 (`pip install -r requirements.txt`).
 
 ## Struktur
@@ -139,6 +158,7 @@ wsgi.py                    aplikasi Flask untuk Vercel; semua /api/* lewat termi
 requirements.txt           flask (hanya untuk entrypoint Vercel)
 terminal/
   config.py                registry simbol (termasuk grup) & timeframe
+  dotenv.py                loader .env (stdlib; environment asli menang)
   api.py                   router JSON API, dipakai local_server.py dan wsgi.py
   providers/               binance.py, yahoo.py, frankfurter.py, news.py
   indicators.py            SMA/EMA/RSI/MACD/Bollinger/ATR/VWAP/swing
