@@ -82,11 +82,20 @@ Provider gaya umum (Gemini, Groq) memakai pola yang sama:
 LLM_PROVIDERS="gemini,groq"
 GEMINI_BASE_URL=https://generativelanguage.googleapis.com/v1beta/openai
 GEMINI_API_KEY=...
-GEMINI_MODEL=gemini-3.8-flash
+GEMINI_MODEL=gemini-3.5-flash-lite
 GROQ_BASE_URL=https://api.groq.com/openai/v1
 GROQ_API_KEY=...
 GROQ_MODEL=openai/gpt-oss-120b
 ```
+
+Catatan Google AI Studio (diuji langsung): endpoint OpenAI-compatible-nya ada di
+`/v1beta/openai`, key dari AI Studio bisa berawalan `AQ.` maupun `AIza`. Jangan pakai
+`gemini-2.5-flash` — untuk akun baru model itu dijawab `404 This model ... is no longer
+available to new users`; pakai `gemini-3.5-flash-lite` (jawab ~4 detik) atau
+`gemini-3.5-flash` (lebih lambat karena token thinking). Daftar model yang benar-benar
+tersedia bisa dilihat lewat `GET /v1beta/openai/models` dengan header Bearer key.
+Model Gemini 3.x juga memakai token "thinking", jadi `MAX_TOKENS` kecil membuat jawaban
+terpotong di tengah angka.
 
 - Nama provider bebas; prefix env diturunkan dari namanya (`groq` -> `GROQ_BASE_URL`,
   `GROQ_API_KEY`, `GROQ_MODEL`, opsional `GROQ_MAX_TOKENS` dan `GROQ_TIMEOUT`).
